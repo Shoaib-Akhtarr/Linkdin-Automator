@@ -1,0 +1,181 @@
+{
+  "hn_50339013": {
+    "company": "MixRank",
+    "title": "Software Engineer",
+    "applyUrl": "https://www.mixrank.com/careers",
+    "contactEmail": "",
+    "founderName": "Kiran",
+    "workplaceType": "remote",
+    "salary": "Competitive / Unspecified",
+    "techStack": [
+      "Python",
+      "Rust",
+      "PostgreSQL",
+      "Linux",
+      "Nix",
+      "TypeScript"
+    ],
+    "summaryHook": "Join a profitable, employee-owned YC company processing petabytes of web data for clients like Google and Amazon, where you will build high-performance distributed systems in Python and Rust.",
+    "directOutreachNote": "Hi Kiran, I saw MixRank is building its own distributed file system and high-performance servers to handle petabytes of data. I have strong experience with Python and Rust and am eager to tackle the complex infrastructure challenges your team is solving.",
+    "aiEnrichedAt": "2026-11-20T19:28:01.899Z"
+  },
+  "hn_50340419": {
+    "company": "Paramark",
+    "title": "Software Engineer (L4)",
+    "applyUrl": "https://paramark.com/careers/software-engineer-l4",
+    "contactEmail": "",
+    "founderName": "pbelknap27",
+    "workplaceType": "hybrid",
+    "salary": "$199K–$249K + equity",
+    "techStack": [
+      "TypeScript",
+      "React",
+      "Python",
+      "Postgres",
+      "FastAPI",
+      "Kubernetes"
+    ],
+    "summaryHook": "Join a small, cash-flow positive team building open-source ML models to help marketing teams optimize spend across all channels.",
+    "directOutreachNote": "Hi pbelknap27, I saw you are looking for a full-stack engineer to own systems end-to-end using TypeScript, React, and Python. I have strong experience with this stack and am interested in applying scientific rigor to marketing measurement.",
+    "aiEnrichedAt": "2026-11-20T19:28:01.929Z"
+  },
+  "hn_50339551": {
+    "company": "Juro",
+    "title": "AI Engineer (Agentic team)",
+    "applyUrl": "https://juro.notion.site/aie",
+    "contactEmail": "",
+    "founderName": "TEForstner",
+    "workplaceType": "remote",
+    "salary": "£115k + equity",
+    "techStack": [
+      "TypeScript",
+      "Node.js",
+      "MongoDB",
+      "pgvector",
+      "AWS Bedrock",
+      "Mastra"
+    ],
+    "summaryHook": "Build the agentic AI tools and evaluation harnesses that power Juro's contract automation platform, focusing on practical LLM application over model training.",
+    "directOutreachNote": "Hi TEForstner, I saw Juro is building Operator with a stack of TypeScript, pgvector, and AWS Bedrock. I have experience shipping production LLM applications and would love to discuss how I can contribute to your agentic team's tooling and evals.",
+    "aiEnrichedAt": "2026-11-20T19:28:01.944Z"
+  },
+  "hn_50340600": {
+    "company": "Distru",
+    "title": "AI Product Engineer",
+    "applyUrl": "https://distru.com/careers",
+    "contactEmail": "",
+    "founderName": "jbhatab",
+    "workplaceType": "remote",
+    "salary": "Competitive / Unspecified",
+    "techStack": [
+      "React",
+      "TypeScript",
+      "Elixir",
+      "Phoenix",
+      "GraphQL",
+      "PostgreSQL"
+    ],
+    "summaryHook": "Distru, the #1 ERP in the cannabis industry with $3.5B in annual GMV, is transforming into an AI-first platform and seeking engineers to build its headless suite, MCP, and commerce agents.",
+    "directOutreachNote": "Hi, I saw Distru is building an AI-first ERP using Elixir/Phoenix and LangGraph. I have experience with this stack and would love to discuss how I can help scale your agents and unified data layer.",
+    "aiEnrichedAt": "2026-11-20T19:28:40.621Z"
+  },
+  "hn_50341345": {
+    "company": "SadServers",
+    "title": "Software Engineer",
+    "applyUrl": "https://sadservers.com",
+    "contactEmail": "jobs@sadservers.com",
+    "founderName": "fduran",
+    "workplaceType": "remote",
+    "salary": "$55 - $75/hr",
+    "techStack": [
+      "Django",
+      "Python",
+      "Node",
+      "React",
+      "Vite",
+      "REST"
+    ],
+    "summaryHook": "Build the SRE AI agent evaluation platform for a SaaS that has served over 1M VMs to Linux and DevOps engineers.",
+    "directOutreachNote": "Hi fduran, I saw you are looking for a developer to build out your SRE AI agent offerings using Django and Python. I have strong experience with your stack and would love to help scale the platform beyond 1M VMs.",
+    "aiEnrichedAt": "2026-11-20T19:28:40.672Z"
+  },
+  "hn_50341833": {
+    "company": "Evaboot",
+    "title": "Agentic Python Engineer",
+    "applyUrl": "https://forms.gle/ALgZfzwpZU8UXvxg8",
+    "contactEmail": "N/A",
+    "founderName": "robz75",
+    "workplaceType": "remote",
+    "salary": "$60-120K USD/year",
+    "techStack": [
+      "Python",
+      "AWS",
+      "Langfuse",
+      "Agentic AI",
+      "LLM Architectures"
+    ],
+    "summaryHook": "Evaboot, a bootstrapped company with $2.2M+ ARR, is hiring a remote Agentic Python Engineer to build SDR agents and company-wide agentic workflows directly with the CEO.",
+    "directOutreachNote": "Hi Rob, I saw you're building agentic architectures and SDR agents at Evaboot using Python and Langfuse. I have strong experience in Python engineering and agentic coding, and I'd love to discuss how I can contribute to your exponential growth.",
+    "aiEnrichedAt": "2026-11-20T19:28:40.684Z"
+  },
+  "hn_50340551": {
+    "company": "Helmsted",
+    "title": "Founding AI Engineer",
+    "applyUrl": "https://helmsted.ai/careers/helmsted-founding-ai-engineer.pd",
+    "contactEmail": "careers@helmsted.ai",
+    "founderName": "jurrens",
+    "workplaceType": "remote",
+    "salary": "$160K–$200K + equity",
+    "techStack": [
+      "AI Agents",
+      "RAG",
+      "LLM Routing",
+      "Long-term Memory",
+      "Evals",
+      "Fintech"
+    ],
+    "summaryHook": "Build the core AI agents and intelligence systems for an AI-native operating system serving complex wealth advisors.",
+    "directOutreachNote": "Hi Jurrens, I saw you are building the agent infrastructure for Helmsted's wealth advisor platform. I have strong experience with LLM routing, RAG over large document sets, and building eval systems that improve from usage, which aligns perfectly with your mission.",
+    "aiEnrichedAt": "2026-11-20T19:28:40.710Z"
+  },
+  "hn_50343546": {
+    "company": "Subimage",
+    "title": "Founding Engineer",
+    "applyUrl": "https://subimage.io",
+    "contactEmail": "",
+    "founderName": "Alex",
+    "workplaceType": "onsite",
+    "salary": "$170K–$230K + 0.5%–1.0% equity",
+    "techStack": [
+      "Python",
+      "FastAPI",
+      "Neo4j",
+      "Svelte",
+      "WebGL",
+      "Terraform"
+    ],
+    "summaryHook": "Subimage, a YC W25 startup built on Cartography, is hiring a founding engineer to build real-time infrastructure mapping and vulnerability triage tools for enterprise security teams.",
+    "directOutreachNote": "Hi Alex, I saw you're building Subimage using Neo4j and a custom WebGL graph renderer to map infrastructure like an attacker. I have strong experience with distributed systems and Python/FastAPI backends and would love to help solve the complex graph traversal and vulnerability context problems you're tackling.",
+    "aiEnrichedAt": "2026-11-20T19:29:19.485Z"
+  },
+  "hn_50344339": {
+    "company": "Kaveronix",
+    "title": "Software Engineer",
+    "applyUrl": "https://news.ycombinator.com/item?id=50344339",
+    "contactEmail": "hassan.amir@kaveronix.com",
+    "founderName": "Hassan Amir",
+    "workplaceType": "remote",
+    "salary": "$80,000–$180,000/year",
+    "techStack": [
+      "React",
+      "Node.js",
+      "Python",
+      "Java",
+      ".NET",
+      "TypeScript"
+    ],
+    "summaryHook": "Kaveronix is hiring experienced US-based software engineers for a fully remote role with flexible hours and competitive compensation.",
+    "directOutreachNote": "Hi Hassan, I saw your post for the remote Software Engineer role at Kaveronix. With my experience in [React/Node.js/Python], I am confident I can contribute to your team's modern development practices.",
+    "aiEnrichedAt": "2026-11-20T19:29:21.029Z"
+  }
+}

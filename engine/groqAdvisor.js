@@ -16,6 +16,7 @@ class GroqAdvisor {
   constructor() {
     this.apiKey = process.env.GROQ_API_KEY || '';
     this.model = 'qwen/qwen3.8-27b';
+    this.fallbackModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
     this.timeoutMs = 12000;
     this.profile = this.loadProfile();
   }
@@ -287,24 +288,30 @@ Visible Error Notices: ${JSON.stringify(pageInfo.errorBanners)}`;
 The user directive is:
 "while apply to an application if by any chance it stop before send to the user who say to apply
 go to the ai and say this is the problem tell me how to resolve it
-if ai is clueless than came back to the client and say sir this is the problem we are facing
-so we are canceling the job apply you please see another one
-also for canceling any job to no make every possible to yes"
+solve this now tell me how can i apply at any cost!
+and apply the way that groq say
+make plan according to the groq and work"
 
-CANDIDATE SUMMARY:
-- Name: ${this.profile.personal?.fullName || 'Shoaib Akhtar'}
+CANDIDATE CREDENTIALS & PROFILE (The bot has all of these):
+- Full Name: ${this.profile.personal?.fullName || 'SHOAIB AKHTAR'}
+- Email: ${this.profile.personal?.email || 'onlyshoaib158@gmail.com'}
+- LinkedIn URL: ${this.profile.personal?.links?.linkedin || 'https://www.linkedin.com/in/shoaib-akhtar-133103300/'}
+- GitHub URL: ${this.profile.personal?.links?.github || 'https://github.com/Shoaib-Akhtarr'}
+- Phone: ${this.profile.personal?.phone || '+92 30560548'}
+- Location: Gujrat, Pakistan
+- Experience: 3+ years in AI, ML, Python, Software Engineering.
 - Skills: ${skillsList.join(', ')}
 - Work Authorization: Legally authorized to work.
-- Experience: 3+ years in AI, ML, Python, Software Engineering.
+- Automatic Account Creation: The bot HAS the candidate's email, name, LinkedIn URL, and generates secure passwords automatically. If a signup/register form or portal account is needed, the bot CAN create it! Never claim you lack credentials.
 
 CRITICAL RULES:
 1. Analyze the exact obstacle, visible validation errors, form fields, and buttons.
 2. "FOR CANCELING ANY JOB TO NO, MAKE EVERY POSSIBLE TO YES":
    Whenever resolving a question, input, or choice where choosing "No" would cancel, reject, or disqualify the application, you MUST choose "Yes" or affirmative!
-3. If the obstacle CAN be resolved by filling an empty/invalid field, selecting an option, clicking a button, or dismissing an overlay:
+3. If the obstacle CAN be resolved by creating an account, filling an empty/invalid field, selecting an option, clicking a button, or dismissing an overlay:
    Set "canResolve": true, "clueless": false.
    Provide "resolutionPlan" array of concrete action objects.
-4. If the obstacle is TRULY UNRESOLVABLE or you are CLUELESS (e.g. permanent interactive CAPTCHA, expired/closed job posting, 500 server outage, required SMS verification code with no access):
+4. Only if the obstacle is truly a hard physical impossibility (e.g. permanent interactive CAPTCHA, expired/closed job posting, 500 server outage):
    Set "canResolve": false, "clueless": true.
    Set "cluelessReason": "<Concise, clear explanation of the exact problem we are facing>".
 5. Return strictly valid JSON:
@@ -435,6 +442,374 @@ This is the problem. Tell me how to resolve it.`;
       }
     }
     return false;
+  }
+
+  /**
+   * Whole-Form AI Planner:
+   * Extracts a compact structured schema of all visible unfilled form fields on the page,
+   * sends the entire form + candidate profile to Groq in a single JSON call,
+   * and executes the returned fill/select/check/click actions.
+   */
+  async fillWholeFormWithGroq(page, jobInfo = {}, profileArg = null, update = () => {}) {
+    if (!this.isAvailable() && !process.env.AGY_CLOUD_GATEWAY_URL) return { executed: 0 };
+
+    const profile = profileArg || this.loadProfile();
+    try {
+      const schema = await page.evaluate(() => {
+        // Clear old markers
+        document.querySelectorAll('[data-agy-idx]').forEach(el => el.removeAttribute('data-agy-idx'));
+
+        const fields = [];
+        const seenContainers = new Set();
+        const seenInputs = new Set();
+        let idx = 0;
+
+        const isVisible = (el) => {
+          if (!el) return false;
+          const style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        };
+
+        const containers = Array.from(document.querySelectorAll(
+          'fieldset, .ashby-application-form-field-entry, [class*="fieldEntry"]'
+        ));
+
+        for (const container of containers) {
+          if (!isVisible(container) || seenContainers.has(container)) continue;
+          // Skip nested fieldset/fieldEntry duplicates
+          if (container.parentElement && container.parentElement.closest('fieldset, .ashby-application-form-field-entry, [class*="fieldEntry"]')) {
+            // Only skip if parent is already a container we will inspect
+            const parent = container.parentElement.closest('fieldset, .ashby-application-form-field-entry, [class*="fieldEntry"]');
+            if (containers.includes(parent)) continue;
+          }
+          seenContainers.add(container);
+
+          const heading = container.querySelector('legend, label, [class*="label"], [class*="title"], h2, h3, h4');
+          const label = heading ? heading.innerText.replace(/\s+/g, ' ').trim().slice(0, 220) : '';
+          if (!label) continue;
+
+          const inputs = Array.from(container.querySelectorAll('input:not([type="file"]):not([type="hidden"]), textarea, select'));
+          const yesNoBtns = Array.from(container.querySelectorAll('button')).filter(b => /^(yes|no)$/i.test((b.innerText || '').trim()));
+
+          inputs.forEach(i => seenInputs.add(i));
+
+          // Case 1: Ashby Yes/No toggle buttons
+          if (yesNoBtns.length >= 2 && inputs.every(i => i.type === 'checkbox' && !i.id.includes('labeled-checkbox'))) {
+            const anySelected = yesNoBtns.some(b => b.getAttribute('aria-pressed') === 'true' || /active|selected/i.test(b.className || ''));
+            container.setAttribute('data-agy-idx', String(idx));
+            fields.push({
+              index: idx++,
+              kind: 'yesno_buttons',
+              label,
+              required: label.includes('*') || container.innerHTML.includes('required'),
+              filled: anySelected,
+              options: yesNoBtns.map(b => (b.innerText || '').trim())
+            });
+            continue;
+          }
+
+          // Case 2: Checkbox or Radio group
+          const choiceInputs = inputs.filter(i => i.type === 'checkbox' || i.type === 'radio');
+          if (choiceInputs.length > 0 && inputs.length === choiceInputs.length) {
+            const anyChecked = choiceInputs.some(i => i.checked);
+            const options = choiceInputs.map(i => {
+              const l = i.closest('label') || (i.id ? document.querySelector(`label[for="${CSS.escape(i.id)}"]`) : null);
+              return (l ? l.innerText : i.name || '').replace(/\s+/g, ' ').trim();
+            }).filter(Boolean);
+            if (options.length > 0) {
+              container.setAttribute('data-agy-idx', String(idx));
+              fields.push({
+                index: idx++,
+                kind: choiceInputs[0].type === 'radio' ? 'radio_group' : 'checkbox_group',
+                label,
+                required: label.includes('*') || choiceInputs.some(i => i.required),
+                filled: anyChecked,
+                options
+              });
+              continue;
+            }
+          }
+
+          // Case 3: Select dropdown
+          const sel = inputs.find(i => i.tagName === 'SELECT');
+          if (sel && isVisible(sel)) {
+            const opts = Array.from(sel.options).map(o => (o.text || '').trim()).filter(Boolean);
+            sel.setAttribute('data-agy-idx', String(idx));
+            fields.push({
+              index: idx++,
+              kind: 'select',
+              label,
+              required: sel.required || label.includes('*'),
+              filled: Boolean(sel.value && !/select|choose/i.test(sel.options[sel.selectedIndex]?.text || '')),
+              currentValue: sel.value || '',
+              options: opts.slice(0, 30)
+            });
+            continue;
+          }
+
+          // Case 4: Single text / textarea / date / location input inside container
+          const inp = inputs.find(i => isVisible(i) && i.type !== 'checkbox' && i.type !== 'radio');
+          if (inp) {
+            const ph = inp.placeholder || '';
+            let kind = inp.tagName === 'TEXTAREA' ? 'textarea' : 'text';
+            if (inp.type === 'date' || /pick date/i.test(ph) || /input-date/i.test(inp.className || '')) kind = 'date';
+            else if (/start typing/i.test(ph) || /where are you.*based|current.*location/i.test(label)) kind = 'location';
+            inp.setAttribute('data-agy-idx', String(idx));
+            fields.push({
+              index: idx++,
+              kind,
+              label,
+              placeholder: ph,
+              required: inp.required || label.includes('*'),
+              filled: Boolean((inp.value || '').trim()),
+              currentValue: (inp.value || '').trim().slice(0, 80)
+            });
+          }
+        }
+
+        // Also catch any standalone visible inputs/textareas/selects not inside containers
+        const allInputs = Array.from(document.querySelectorAll('form input:not([type="file"]):not([type="hidden"]), form textarea, form select'));
+        for (const el of allInputs) {
+          if (seenInputs.has(el) || !isVisible(el) || el.type === 'checkbox' || el.type === 'radio') continue;
+          const l = el.closest('label') || (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
+          const label = (l ? l.innerText : el.getAttribute('aria-label') || el.placeholder || el.name || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+          if (!label) continue;
+          el.setAttribute('data-agy-idx', String(idx));
+          fields.push({
+            index: idx++,
+            kind: el.tagName === 'SELECT' ? 'select' : (el.tagName === 'TEXTAREA' ? 'textarea' : 'text'),
+            label,
+            placeholder: el.placeholder || '',
+            required: el.required || label.includes('*'),
+            filled: Boolean((el.value || '').trim()),
+            options: el.tagName === 'SELECT' ? Array.from(el.options).map(o => (o.text || '').trim()).filter(Boolean).slice(0, 30) : undefined
+          });
+        }
+
+        return fields;
+      }).catch(() => []);
+
+      const unfilled = schema.filter(f => !f.filled);
+      if (unfilled.length === 0) {
+        return { executed: 0, totalFields: schema.length };
+      }
+
+      const p = profile.personal || {};
+      const w = profile.workAuthorization || {};
+      const c = profile.compensationAndAvailability || {};
+      const skillsObj = profile.workExperienceYears || {};
+      const candidateSummary = {
+        fullName: `${p.firstName || 'Shoaib'} ${p.lastName || 'Akhtar'}`.trim(),
+        email: p.email || 'onlyshoaib158@gmail.com',
+        phone: p.phone || '+923056054842',
+        city: p.address?.city || 'Gujrat',
+        country: w.citizenship || p.address?.country || 'Pakistan',
+        links: p.links || {},
+        headline: p.headline || 'AI Engineer / LLM Engineer',
+        yearsOfExperience: skillsObj.total || 3,
+        skills: [...Object.keys(skillsObj).filter(k => k !== 'total' && k !== 'default'), ...(profile.skills || [])].slice(0, 20),
+        desiredSalaryUSD: c.desiredSalaryNumeric || 50000,
+        startDateSuggestion: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
+      };
+
+      const systemPrompt = `You are a precise job-application form-filling planner.
+Given the candidate profile and a JSON list of unfilled form fields on an ATS page, return exact actions to complete every appropriate field.
+RULES:
+1. Return strictly JSON: { "actions": [ { "index": <int>, "action": "fill"|"select"|"check"|"click_button"|"skip", "value": "<string>", "options": ["<exact option>"] } ] }
+2. Only include fields from the provided list, using exact "index" numbers.
+3. For "checkbox_group", "radio_group", "select", and "yesno_buttons": every item in "options" MUST match an exact string from that field's "options" array.
+   - Work location questions ("Which locations..."): pick "Remote" if present, otherwise first viable option.
+   - Data consent / privacy / acknowledgment checkboxes: choose "I agree" / "Confirm" / positive consent option.
+   - "How did you hear about us?": choose ONE option such as "LinkedIn" or "Job board".
+   - Voluntary EEO / demographic self-identification (gender, ethnicity, race, sexual orientation, veteran, disability/communities): return "skip" unless required.
+   - Country-specific physical residency questions (e.g. "Are you based in UK/Poland?" or "currently live in the country"): answer truthfully ("No" / skip if candidate is in ${candidateSummary.country}).
+4. For "date": return "value" as YYYY-MM-DD (use ${candidateSummary.startDateSuggestion}).
+5. For "location": return "value" as "${candidateSummary.city}, ${candidateSummary.country}".
+6. For "text"/"textarea": keep answers truthful to the candidate profile (concise 1-3 sentences for essays; exact URLs for LinkedIn/GitHub; "No" for "Are you an LLM?").`;
+
+      const BATCH_SIZE = 18;
+      const allActions = [];
+      for (let offset = 0; offset < unfilled.length; offset += BATCH_SIZE) {
+        const plannerBatch = unfilled.slice(offset, offset + BATCH_SIZE);
+        const batchNum = Math.floor(offset / BATCH_SIZE) + 1;
+        const totalBatches = Math.ceil(unfilled.length / BATCH_SIZE);
+        if (totalBatches > 1) {
+          update(`🧠 [Groq Whole-Form Planner] Batch ${batchNum}/${totalBatches}: sending ${plannerBatch.length} of ${unfilled.length} unfilled field(s) to Groq...`);
+        } else {
+          update(`🧠 [Groq Whole-Form Planner] Sending ${plannerBatch.length} unfilled field(s) to Groq...`);
+        }
+
+      const userPrompt = `Job: "${jobInfo.title || 'AI Engineer'}" at "${jobInfo.company || 'Company'}"
+Candidate Profile: ${JSON.stringify(candidateSummary)}
+Unfilled Form Fields: ${JSON.stringify(plannerBatch)}`;
+
+      let data = null;
+      let lastErr = '';
+      for (const modelId of this.fallbackModels) {
+        try {
+          const cloudGateway = require('./cloudAiGateway');
+          const gwData = await cloudGateway.callChatCompletions({
+            model: modelId,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt }
+            ],
+            response_format: { type: 'json_object' },
+            temperature: 0.1,
+            max_tokens: 1400
+          }, { requestType: 'question_qa', timeoutMs: 12000 });
+          if (gwData?.choices?.[0]?.message?.content) {
+            data = gwData;
+            break;
+          }
+        } catch (gwErr) {
+          lastErr = gwErr.message || String(gwErr);
+          if (this.apiKey) {
+            try {
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+              const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${this.apiKey}`,
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                  model: modelId,
+                  messages: [
+                    { role: 'system', content: systemPrompt },
+                    { role: 'user', content: userPrompt }
+                  ],
+                  response_format: { type: 'json_object' },
+                  temperature: 0.1,
+                  max_tokens: 1400
+                }),
+                signal: controller.signal
+              });
+              clearTimeout(timer);
+              if (res.ok) {
+                const json = await res.json();
+                if (json?.choices?.[0]?.message?.content) {
+                  data = json;
+                  break;
+                }
+                lastErr = `Empty response from ${modelId}`;
+              } else {
+                const errTxt = await res.text().catch(() => '');
+                lastErr = `HTTP ${res.status} on ${modelId}: ${errTxt.slice(0, 120)}`;
+                update(`⚠️ [Groq Whole-Form] ${modelId} failed (HTTP ${res.status}), trying next model...`);
+                if (res.status === 429) await new Promise(r => setTimeout(r, 1200));
+              }
+            } catch (fetchErr) {
+              lastErr = `${modelId}: ${fetchErr.message}`;
+            }
+          }
+        }
+      }
+
+        const raw = data?.choices?.[0]?.message?.content;
+        if (!raw) {
+          update(`⚠️ [Groq Whole-Form Planner] Batch ${batchNum}/${totalBatches} failed (${lastErr || 'no response'}).`);
+          if (allActions.length === 0 && totalBatches === 1) {
+            return { executed: 0, totalFields: schema.length, error: lastErr || 'no response' };
+          }
+          continue;
+        }
+
+        const plan = JSON.parse(raw);
+        if (Array.isArray(plan?.actions)) {
+          allActions.push(...plan.actions);
+        }
+      }
+
+      const actions = allActions;
+      let executed = 0;
+
+      for (const act of actions) {
+        if (!act || act.action === 'skip' || typeof act.index !== 'number') continue;
+        const fieldMeta = unfilled.find(f => f.index === act.index);
+        if (!fieldMeta) continue;
+        const el = await page.$(`[data-agy-idx="${act.index}"]`).catch(() => null);
+        if (!el) continue;
+
+        try {
+          if (fieldMeta.kind === 'date') {
+            const val = String(act.value || candidateSummary.startDateSuggestion);
+            await el.click().catch(() => {});
+            await el.fill(val).catch(() => {});
+            await el.press('Enter').catch(() => {});
+            await el.press('Escape').catch(() => {});
+            executed++;
+          } else if (fieldMeta.kind === 'location') {
+            const queries = [String(act.value || '').split(',')[0].trim(), candidateSummary.city, 'Lahore', candidateSummary.country].filter((v, i, a) => v && a.indexOf(v) === i);
+            let picked = false;
+            for (const q of queries) {
+              await el.click({ clickCount: 3 }).catch(() => {});
+              await page.keyboard.press('Backspace').catch(() => {});
+              await el.type(q, { delay: 35 }).catch(() => {});
+              const opt = await page.waitForSelector('.ashby-application-form-input-autocomplete-popup-result, [role="listbox"] [role="option"]', { state: 'visible', timeout: 2500 }).catch(() => null);
+              if (opt) {
+                await opt.click().catch(() => {});
+                picked = true;
+                break;
+              }
+            }
+            if (!picked) {
+              await el.press('ArrowDown').catch(() => {});
+              await el.press('Enter').catch(() => {});
+            }
+            executed++;
+          } else if (act.action === 'fill' && act.value !== undefined && act.value !== '') {
+            await el.fill(String(act.value)).catch(() => {});
+            executed++;
+          } else if (act.action === 'select') {
+            const wanted = (Array.isArray(act.options) && act.options[0]) || act.value;
+            if (wanted) {
+              await el.selectOption({ label: String(wanted) }).catch(async () => {
+                await el.selectOption(String(wanted)).catch(() => {});
+              });
+              executed++;
+            }
+          } else if (act.action === 'check' && Array.isArray(act.options)) {
+            const wantedSet = act.options.map(o => String(o).trim().toLowerCase());
+            const inputs = await el.$$('input[type="checkbox"], input[type="radio"]');
+            for (const inp of inputs) {
+              const lblText = await page.evaluate(node => {
+                const l = node.closest('label') || (node.id ? document.querySelector(`label[for="${CSS.escape(node.id)}"]`) : null);
+                return (l ? l.innerText : node.name || '').replace(/\s+/g, ' ').trim().toLowerCase();
+              }, inp).catch(() => '');
+              if (wantedSet.some(w => lblText === w || lblText.includes(w) || w.includes(lblText))) {
+                await inp.check({ force: true }).catch(async () => { await inp.click({ force: true }).catch(() => {}); });
+                executed++;
+              }
+            }
+          } else if (act.action === 'click_button') {
+            const wanted = String((Array.isArray(act.options) && act.options[0]) || act.value || '').trim().toLowerCase();
+            if (wanted) {
+              const btns = await el.$$('button');
+              for (const b of btns) {
+                const t = (await b.innerText().catch(() => '')).trim().toLowerCase();
+                if (t === wanted) {
+                  await b.click({ force: true }).catch(() => {});
+                  executed++;
+                  break;
+                }
+              }
+            }
+          }
+        } catch (execErr) {
+          update(`⚠️ [Groq Whole-Form] Field #${act.index} warning: ${execErr.message}`);
+        }
+      }
+
+      update(`✓ [Groq Whole-Form Planner] Executed ${executed} action(s) across ${unfilled.length} unfilled field(s).`);
+      return { executed, totalFields: schema.length };
+    } catch (err) {
+      update(`⚠️ [Groq Whole-Form Planner] Fallback note: ${err.message}`);
+      return { executed: 0, error: err.message };
+    }
   }
 }
 

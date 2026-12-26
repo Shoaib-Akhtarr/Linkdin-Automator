@@ -136,6 +136,26 @@ class Tracker {
   }
 
   /**
+   * GOLDEN RULE: Never apply to the same company more than once in a single day.
+   */
+  hasAppliedCompanyToday(company, dateStr = this.getTodayDateString()) {
+    const targetComp = this.cleanText(company);
+    if (!targetComp) return false;
+
+    return this.data.applications.some(app => {
+      const status = String(app.status || '').toLowerCase();
+      if (status !== 'applied' && status !== 'applied_confirmed') return false;
+      const appDate = String(app.appliedAt || '').slice(0, 10);
+      if (appDate !== dateStr) return false;
+
+      const appComp = this.cleanText(app.company);
+      if (!appComp) return false;
+      return appComp === targetComp ||
+        (appComp.length >= 4 && targetComp.length >= 4 && (appComp.includes(targetComp) || targetComp.includes(appComp)));
+    });
+  }
+
+  /**
    * Check if a job was already successfully applied in history (checks both ID and Company+Title)
    */
   hasApplied(jobOrId, maybeCompany, maybeTitle) {
@@ -329,6 +349,12 @@ class Tracker {
    */
   evaluatePreFlightClass(job) {
     if (!job) return { action: 'PROCEED', class: 'CLEAR', attemptsCount: 0 };
+
+    // GOLDEN RULE: Never apply to the same company twice in one day
+    if (this.hasAppliedCompanyToday(job.company)) {
+      return { action: 'SKIP', class: 'COMPANY_DAILY_CAP', reason: 'CODE_GOLDEN_RULE_COMPANY_ONCE_PER_DAY', attemptsCount: 1 };
+    }
+
     const prior = this.findPriorApplication(job);
     if (!prior) return { action: 'PROCEED', class: 'CLEAR', attemptsCount: 0 };
 

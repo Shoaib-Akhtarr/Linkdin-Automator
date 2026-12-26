@@ -72,6 +72,7 @@ function initEventStream() {
     if (data.stats) updateStatsUI(data.stats);
     if (data.currentJob) updateCurrentJobUI(data.currentJob);
     if (data.autopilot) updateAutopilotUI(data.autopilot);
+    if (data.activeLogin) showLoginRequiredToast(data.activeLogin);
     if (data.logs) {
       logContainer.innerHTML = '';
       data.logs.reverse().forEach(appendLog);
@@ -118,6 +119,9 @@ function initEventStream() {
   eventSource.addEventListener('log', e => {
     const entry = JSON.parse(e.data);
     appendLog(entry);
+    if (typeof updateCrawlerHUD === 'function') {
+      updateCrawlerHUD(entry.message || entry.text || '');
+    }
   });
 
   eventSource.addEventListener('client_message', e => {
@@ -133,6 +137,20 @@ function initEventStream() {
     try {
       const data = JSON.parse(e.data);
       openAuthCodeModal(data.platform || 'linkedin', data.message);
+    } catch (_) {}
+  });
+
+  eventSource.addEventListener('login_required', e => {
+    try {
+      const data = JSON.parse(e.data);
+      showLoginRequiredToast(data);
+    } catch (_) {}
+  });
+
+  eventSource.addEventListener('login_resolved', e => {
+    try {
+      const data = JSON.parse(e.data);
+      resolveLoginRequiredToast(data);
     } catch (_) {}
   });
 
@@ -588,7 +606,8 @@ async function loadSettings() {
     const wpVal = currentSettings.search?.workplaceType || (currentSettings.search?.remoteOnly ? 'remote' : 'all');
     document.getElementById('setWorkplaceType').value = wpVal;
 
-    const applyTypeVal = currentSettings.search?.applyType || (currentSettings.search?.easyApplyOnly === false ? 'all' : 'easy_apply');
+    const isEasy = currentSettings.search?.easyApplyOnly === true || currentSettings.search?.applyType === 'easy_apply' || currentSettings.search?.applyType === 'easy_only';
+    const applyTypeVal = isEasy ? 'easy_apply' : (currentSettings.search?.applyType || 'all');
     document.getElementById('setApplyType').value = applyTypeVal;
 
     document.getElementById('setBlacklist').value = (currentSettings.search?.blacklistCompanies || []).join(', ');
@@ -649,7 +668,7 @@ document.getElementById('btnSaveSettings').addEventListener('click', async () =>
 
   const newApplyType = document.getElementById('setApplyType').value;
   currentSettings.search.applyType = newApplyType;
-  currentSettings.search.easyApplyOnly = (newApplyType === 'easy_apply');
+  currentSettings.search.easyApplyOnly = (newApplyType === 'easy_apply' || newApplyType === 'easy_only');
 
   currentSettings.search.keywords = document.getElementById('setKeywords').value
     .split(',')
@@ -887,6 +906,36 @@ async function loadVault() {
         ? 'px-2 py-0.5 rounded-[2px] bg-emerald-950 text-emerald-400 border border-emerald-800 font-bold text-[11px]'
         : 'px-2 py-0.5 rounded-[2px] bg-amber-950 text-amber-400 border border-amber-800 font-bold text-[11px]';
     }
+
+    // Live Probe: Check active browser sessions for Wellfound and YC cards
+    try {
+      const vRes = await fetch('/api/system/verify-logins');
+      const vData = await vRes.json();
+      
+      const wfBadge = document.getElementById('badge-vault-wellfound');
+      const wfBtn = document.getElementById('btn-vault-wellfound');
+      if (vData.wellfound) {
+        if (wfBadge) {
+          wfBadge.textContent = '✓ Active';
+          wfBadge.className = 'text-[10px] font-mono font-bold text-success px-2 py-0.5 rounded-full-neu neu-pressed';
+        }
+        if (wfBtn) {
+          wfBtn.textContent = 'Verify Session';
+        }
+      }
+
+      const ycBadge = document.getElementById('badge-vault-ycombinator');
+      const ycBtn = document.getElementById('btn-vault-ycombinator');
+      if (vData.ycombinator) {
+        if (ycBadge) {
+          ycBadge.textContent = '✓ Active';
+          ycBadge.className = 'text-[10px] font-mono font-bold text-success px-2 py-0.5 rounded-full-neu neu-pressed';
+        }
+        if (ycBtn) {
+          ycBtn.textContent = 'Verify Session';
+        }
+      }
+    } catch (_) {}
   } catch (err) {
     console.error('Error loading vault credentials:', err);
     if (statusEl) statusEl.textContent = 'OFFLINE';
@@ -2082,24 +2131,44 @@ async function redeemPromoCode() {
       currentCredits = data.credits;
       renderCreditBadge(currentCredits);
     } else {
-      showPromoFeedback(`❌ ${data.message}`, 'error');
+      showPromoFeedback(`❌ ${data.message || 'Invalid promo code'}`, 'error');
     }
   } catch (e) {
     showPromoFeedback('❌ Network error. Is the server running?', 'error');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Apply Code';
+    btn.textContent = 'Apply';
   }
 }
+
+// Expose globally so inline onclick handlers work reliably
+window.redeemPromoCode = redeemPromoCode;
+
+// Attach click & enter listeners
+document.addEventListener('DOMContentLoaded', () => {
+  const promoBtn = document.getElementById('promoRedeemBtn');
+  if (promoBtn) {
+    promoBtn.addEventListener('click', redeemPromoCode);
+  }
+  const promoInput = document.getElementById('promoCodeInput');
+  if (promoInput) {
+    promoInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        redeemPromoCode();
+      }
+    });
+  }
+});
 
 function showPromoFeedback(msg, type) {
   const el = document.getElementById('promoFeedback');
   if (!el) return;
   el.textContent = msg;
-  el.className = `mt-2 text-xs font-medium px-3 py-2 rounded-[2px] border ${
+  el.className = `mt-2 text-xs font-medium px-3 py-2 rounded-sm-neu border ${
     type === 'success'
-      ? 'text-green-400 bg-green-900/20 border-green-700/40'
-      : 'text-red-400 bg-red-900/20 border-red-700/40'
+      ? 'text-emerald-500 bg-emerald-500/10 border-emerald-500/30'
+      : 'text-rose-500 bg-rose-500/10 border-rose-500/30'
   }`;
   el.classList.remove('hidden');
   // Auto-hide after 5s
@@ -2281,7 +2350,7 @@ function renderAtsJobList() {
     if (currentAtsFilter === 'lever' && p !== 'lever') return false;
     if (currentAtsFilter === 'hackernews' && p !== 'hackernews' && p !== 'hn') return false;
     if (currentAtsFilter === 'wellfound' && p !== 'wellfound') return false;
-    if (currentAtsFilter === 'ycombinator' && p !== 'ycombinator' && p !== 'yc' && p !== 'workatastartup') return false;
+    if (currentAtsFilter === 'ycombinator' && p !== 'ycombinator' && p !== 'yc' && p !== 'workatastartup' && !((j.company || '') + ' ' + (j.source || '')).toLowerCase().includes('yc') && !((j.description || '')).toLowerCase().includes('y combinator')) return false;
     if (currentAtsFilter === 'remoteboards' && !['remoteok', 'jobicy', 'weworkremotely', 'remotive', 'remoteboards'].includes(p)) return false;
     if (currentAtsFilter === 'linkedin' && p !== 'linkedin') return false;
 
@@ -2398,6 +2467,10 @@ async function selectAtsJob(job) {
   if (inspExternalLink) inspExternalLink.href = job.applyUrl || job.url || '#';
 
   // Apply Button State
+  const targetUrl = (job.applyUrl || job.url || '').toLowerCase();
+  const isAtsForm = /greenhouse\.io|ashbyhq\.com|lever\.co|myworkdayjobs\.com|smartrecruiters\.com|bamboohr\.com|jobvite\.com/i.test(targetUrl);
+  const isDirectOutreach = (job.platform === 'hackernews' && !job.hasDirectAts && !isAtsForm) || /notion\.site|notion\.so|youtube\.com|vimeo\.com|twitter\.com|x\.com|news\.ycombinator\.com/i.test(targetUrl);
+
   if (btnInspApply && inspApplyText) {
     if (isApplied) {
       btnInspApply.disabled = true;
@@ -2407,6 +2480,10 @@ async function selectAtsJob(job) {
       btnInspApply.disabled = true;
       btnInspApply.className = 'neu-btn px-6 py-2.5 rounded-md-neu neu-accent opacity-70 text-xs font-bold cursor-wait animate-pulse';
       inspApplyText.innerText = '⏳ Applying in Chrome...';
+    } else if (isDirectOutreach) {
+      btnInspApply.disabled = false;
+      btnInspApply.className = 'neu-btn px-6 py-2.5 rounded-md-neu neu-accent text-xs font-bold transition cursor-pointer';
+      inspApplyText.innerText = '⚡ Auto Apply (Deep Crawler)';
     } else {
       btnInspApply.disabled = false;
       btnInspApply.className = 'neu-btn px-6 py-2.5 rounded-md-neu neu-accent text-xs font-bold transition cursor-pointer';
@@ -2492,9 +2569,17 @@ function renderAiConsensus(job) {
       aiVerdictText.innerText = `Synthesizing tailored ATS CV for ${job.company} & evaluating across Qwen 27B, GPT OSS 20B, and GPT OSS 120B...`;
     }
 
-    if (qwenVerdict) qwenVerdict.innerText = 'Querying Qwen...';
-    if (gpt20Verdict) gpt20Verdict.innerText = 'Querying GPT OSS 20B...';
-    if (gpt120Verdict) gpt120Verdict.innerText = 'Querying GPT OSS 120B...';
+    if (qwenScoreBadge) qwenScoreBadge.innerHTML = '<span class="text-text-muted font-bold font-mono text-base animate-pulse">--/10</span>';
+    if (qwenVerdict) qwenVerdict.innerText = 'Evaluating Qwen 27B...';
+    if (qwenReason) qwenReason.innerText = 'Analyzing resume match against job description...';
+
+    if (gpt20ScoreBadge) gpt20ScoreBadge.innerHTML = '<span class="text-text-muted font-bold font-mono text-base animate-pulse">--/10</span>';
+    if (gpt20Verdict) gpt20Verdict.innerText = 'Evaluating GPT OSS 20B...';
+    if (gpt20Reason) gpt20Reason.innerText = 'Checking modern agent & pipeline engineering stack...';
+
+    if (gpt120ScoreBadge) gpt120ScoreBadge.innerHTML = '<span class="text-text-muted font-bold font-mono text-base animate-pulse">--/10</span>';
+    if (gpt120Verdict) gpt120Verdict.innerText = 'Evaluating GPT OSS 120B...';
+    if (gpt120Reason) gpt120Reason.innerText = 'Assessing interview callback likelihood and experience depth...';
 
     // Call server to evaluate
     fetch('/api/ats/evaluate-job', {
@@ -2512,9 +2597,16 @@ function renderAiConsensus(job) {
             renderAtsJobList();
             updateAiConsensusModal(job);
           }
+        } else if (data.error) {
+          aiVerdictBadge.innerText = 'EVALUATION PENDING';
+          if (aiVerdictText) aiVerdictText.innerText = 'Click Re-Analyze to run 3-AI consensus for this role.';
         }
       })
-      .catch(e => console.warn('AI evaluation error:', e));
+      .catch(e => {
+        console.warn('AI evaluation error:', e);
+        aiVerdictBadge.innerText = 'EVALUATION PENDING';
+        if (aiVerdictText) aiVerdictText.innerText = 'Click Re-Analyze to run 3-AI consensus for this role.';
+      });
   }
 }
 
@@ -2816,8 +2908,347 @@ function switchOutreachTab(tab) {
   renderOutreachNote();
 }
 
+// =========================================================================
+// CONSUMER AUTONOMOUS DEEP-CRAWLER & EXECUTION HUD
+// =========================================================================
+
+let isCrawlerRunning = false;
+let currentApplyingJob = null;
+
+function openCrawlerProgressModal(job) {
+  currentApplyingJob = job;
+  isCrawlerRunning = true;
+  const modal = document.getElementById('crawlerProgressModal');
+  if (!modal) return;
+
+  const initEl = document.getElementById('hudCompanyInitial');
+  if (initEl) initEl.innerText = (job.company || '⚡').slice(0, 1).toUpperCase();
+
+  const platEl = document.getElementById('hudPlatformBadge');
+  if (platEl) platEl.innerText = job.platform || 'ATS Crawler';
+
+  const scoreEl = document.getElementById('hudScoreBadge');
+  const score = job.aiEvaluation?.consensusScore || job.aiEvaluation?.overallScore || job.score;
+  if (scoreEl) scoreEl.innerText = score ? `Score: ${Number(score).toFixed(1)}/10` : 'AI Evaluated';
+
+  const titleEl = document.getElementById('hudJobTitle');
+  if (titleEl) titleEl.innerText = job.title || 'Target Role';
+
+  const compEl = document.getElementById('hudCompanyName');
+  if (compEl) compEl.innerText = `${job.company || 'Direct Role'} • Autonomous Pipeline`;
+
+  // Reset progress section
+  const progressSec = document.getElementById('hudActiveProgressSection');
+  if (progressSec) progressSec.classList.remove('hidden');
+
+  const outcomeSec = document.getElementById('hudOutcomeContainer');
+  if (outcomeSec) {
+    outcomeSec.classList.add('hidden');
+    outcomeSec.innerHTML = '';
+  }
+
+  setCrawlerStep(1, 'Spider actively scanning site & resolving portal...', 25);
+
+  const term = document.getElementById('hudTerminalLog');
+  if (term) {
+    term.innerHTML = `<div class="text-accent flex items-center gap-1.5"><span>&gt;</span> <span>Starting autonomous browser session on CDP port 9222...</span></div>`;
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function closeCrawlerProgressModal() {
+  const modal = document.getElementById('crawlerProgressModal');
+  if (modal) modal.classList.add('hidden');
+  isCrawlerRunning = false;
+}
+
+function setCrawlerStep(stepNum, statusText, percent) {
+  const statusEl = document.getElementById('hudStatusText');
+  if (statusEl) statusEl.innerText = statusText;
+
+  const pctEl = document.getElementById('hudProgressPercent');
+  if (pctEl) pctEl.innerText = `${percent}%`;
+
+  const barEl = document.getElementById('hudProgressBar');
+  if (barEl) barEl.style.width = `${percent}%`;
+
+  for (let i = 1; i <= 4; i++) {
+    const stepCard = document.getElementById(`hudStep${i}`);
+    const icon = document.getElementById(`hudStep${i}Icon`);
+    const desc = document.getElementById(`hudStep${i}Desc`);
+    if (!stepCard) continue;
+
+    if (i < stepNum) {
+      stepCard.className = 'p-2 rounded-lg-neu neu-pressed border border-emerald-500/50 space-y-0.5 transition bg-emerald-950/20';
+      if (icon) icon.innerText = '✓';
+      if (desc) {
+        desc.innerText = 'Completed';
+        desc.className = 'text-[8px] text-emerald-400 font-bold';
+      }
+    } else if (i === stepNum) {
+      stepCard.className = 'p-2 rounded-lg-neu neu-pressed border border-accent/70 space-y-0.5 transition bg-accent/10';
+      if (desc) {
+        desc.innerText = 'In Progress';
+        desc.className = 'text-[8px] text-accent font-bold animate-pulse';
+      }
+    } else {
+      stepCard.className = 'p-2 rounded-lg-neu neu-raised-sm opacity-50 space-y-0.5 transition';
+      if (desc) {
+        desc.className = 'text-[8px] text-text-muted';
+      }
+    }
+  }
+}
+
+function updateCrawlerHUD(logMsg) {
+  if (!isCrawlerRunning) return;
+  const term = document.getElementById('hudTerminalLog');
+  if (term && logMsg) {
+    const line = document.createElement('div');
+    line.className = 'text-text-secondary truncate flex items-center gap-1.5';
+    line.innerHTML = `<span class="text-accent">&gt;</span> <span>${escapeHtml(logMsg)}</span>`;
+    term.appendChild(line);
+    term.scrollTop = term.scrollHeight;
+  }
+
+  const l = (logMsg || '').toLowerCase();
+  if (l.includes('deep crawler') || l.includes('scanning local site') || l.includes('located careers') || l.includes('resolving portal')) {
+    setCrawlerStep(1, 'Spider actively scanning site & finding application form...', 25);
+  } else if (l.includes('tailored cv') || l.includes('vector') || l.includes('laszlo bock') || l.includes('pdf generated')) {
+    setCrawlerStep(2, 'Synthesizing Laszlo Bock XYZ tailored CV vector PDF...', 50);
+  } else if (l.includes('uploading tailored cv') || l.includes('wizard step') || l.includes('scanning visible fields') || l.includes('mapping data') || l.includes('groq')) {
+    setCrawlerStep(3, 'Autofilling identity fields & solving questions with Groq AI...', 75);
+  } else if (l.includes('final submit') || l.includes('two-step verification') || l.includes('auditing external ats')) {
+    setCrawlerStep(4, 'Dispatched submission: Auditing proof receipt in DOM...', 92);
+  }
+}
+
+function renderCrawlerOutcome(type, data, job) {
+  const progressSec = document.getElementById('hudActiveProgressSection');
+  if (progressSec) progressSec.classList.add('hidden');
+
+  const outcomeSec = document.getElementById('hudOutcomeContainer');
+  if (!outcomeSec) return;
+  outcomeSec.classList.remove('hidden');
+
+  if (type === 'success') {
+    setCrawlerStep(4, 'Application submitted & verified!', 100);
+    const outreach = data.job?.outreach || job.outreach || {};
+    const noteText = outreach.outreachNote || outreach.founderNote || '';
+
+    outcomeSec.innerHTML = `
+      <div class="neu-pressed rounded-xl-neu p-4 border border-emerald-500/40 bg-emerald-950/20 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2 text-emerald-400 font-bold text-sm">
+            <span class="w-6 h-6 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-400">✓</span>
+            <span>Application Confirmed & Verified!</span>
+          </div>
+          <span class="font-mono text-xs text-text-muted">5 credits used</span>
+        </div>
+        <p class="text-xs text-text-secondary leading-relaxed">
+          Your tailored CV with <strong>Laszlo Bock XYZ metric bullets</strong> was uploaded and submitted directly to <strong>${escapeHtml(job.company)}</strong>. Proof receipt was verified in the DOM.
+        </p>
+      </div>
+
+      ${noteText ? `
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-text-primary">Personalized Outreach (Laszlo Bock XYZ):</span>
+          <button type="button" onclick="copyOutreachFromHud(this)" class="neu-btn px-2.5 py-1 rounded-sm-neu neu-raised-sm text-xs font-semibold text-accent hover:text-white flex items-center gap-1 transition">
+            <span>📋 Copy Note</span>
+          </button>
+        </div>
+        <textarea id="hudOutreachText" readonly class="w-full h-28 rounded-lg-neu neu-pressed p-3 text-xs text-text-primary font-sans leading-relaxed resize-none">${escapeHtml(noteText)}</textarea>
+        <div class="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
+          <a href="${escapeHtml(outreach.links?.findOnLinkedIn || '#')}" target="_blank" rel="noopener" class="neu-btn px-3 py-1.5 rounded-full-neu neu-raised-sm text-accent hover:underline flex items-center gap-1">
+            <span>🔍 Find Team on LinkedIn &nearr;</span>
+          </a>
+          <a href="${escapeHtml(outreach.links?.findOnTwitter || '#')}" target="_blank" rel="noopener" class="neu-btn px-3 py-1.5 rounded-full-neu neu-raised-sm text-text-secondary hover:text-accent flex items-center gap-1">
+            <span>🐦 Search on X &nearr;</span>
+          </a>
+        </div>
+      </div>
+      ` : ''}
+
+      <div class="flex items-center justify-end pt-2">
+        <button type="button" onclick="closeCrawlerProgressModal()" class="neu-btn px-5 py-2 rounded-md-neu neu-accent text-xs font-bold transition">
+          Done
+        </button>
+      </div>
+    `;
+  } else if (type === 'outreach_only') {
+    const outreach = data.job?.outreach || job.outreach || {};
+    const noteText = outreach.outreachNote || outreach.founderNote || '';
+    const emailMatch = (data.message || '').match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    const targetEmail = emailMatch ? emailMatch[0] : (job.contactEmail || '');
+
+    outcomeSec.innerHTML = `
+      <div class="neu-pressed rounded-xl-neu p-4 border border-accent/40 bg-accent/10 space-y-2">
+        <div class="flex items-center gap-2 text-accent font-bold text-sm">
+          <span>✉️</span>
+          <span>Founder Direct Outreach Required</span>
+        </div>
+        <p class="text-xs text-text-secondary leading-relaxed">
+          ${escapeHtml(data.message || 'This startup accepts applications directly via founder email rather than an automated ATS form.')}
+        </p>
+        ${targetEmail ? `<p class="text-xs font-mono font-bold text-text-primary">Direct Contact: <a href="mailto:${targetEmail}" class="text-accent underline">${targetEmail}</a></p>` : ''}
+      </div>
+
+      ${noteText ? `
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-text-primary">Ready-to-Send Laszlo Bock Outreach:</span>
+          <button type="button" onclick="copyOutreachFromHud(this)" class="neu-btn px-2.5 py-1 rounded-sm-neu neu-raised-sm text-xs font-semibold text-accent hover:text-white flex items-center gap-1 transition">
+            <span>📋 Copy Note</span>
+          </button>
+        </div>
+        <textarea id="hudOutreachText" readonly class="w-full h-28 rounded-lg-neu neu-pressed p-3 text-xs text-text-primary font-sans leading-relaxed resize-none">${escapeHtml(noteText)}</textarea>
+      </div>
+      ` : ''}
+
+      <div class="flex items-center justify-between pt-2">
+        <a href="${escapeHtml(job.applyUrl || job.url)}" target="_blank" rel="noopener" class="neu-btn px-3 py-1.5 rounded-sm-neu neu-raised-sm text-xs font-medium text-text-secondary hover:text-accent">
+          ↗ Open Job Portal
+        </a>
+        <button type="button" onclick="closeCrawlerProgressModal()" class="neu-btn px-5 py-2 rounded-md-neu neu-accent text-xs font-bold transition">
+          Done
+        </button>
+      </div>
+    `;
+  } else {
+    let errorMsg = data.message || data.error || 'The crawler encountered a portal constraint.';
+    const applyTargetUrl = job.applyUrl || job.url || '#';
+    
+    // User-friendly plain-English translation for non-technical users
+    let friendlyNotice = errorMsg;
+    let isLoginFormOrGated = false;
+
+    if (errorMsg.includes('accounts.google.com') || errorMsg.includes('forms.gle') || errorMsg.includes('docs.google.com/forms')) {
+      isLoginFormOrGated = true;
+      friendlyNotice = 'This company uses a Google Form that requires a Google account login to view and fill.';
+    } else if (errorMsg.includes('read the DOM') || errorMsg.includes('no visible form fields')) {
+      isLoginFormOrGated = true;
+      friendlyNotice = 'The application page could not be auto-filled by the bot (it may require an account login, CAPTCHA, or custom form).';
+    } else if (errorMsg.includes('404') || errorMsg.includes('Not Found')) {
+      friendlyNotice = 'The job posting has expired or been removed by the employer.';
+    }
+
+    const emailMatch = (errorMsg + ' ' + (job.description || '')).match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    let fallbackEmail = emailMatch ? emailMatch[0] : (job.contactEmail || '');
+    if (fallbackEmail === 'N/A' || !fallbackEmail.includes('@')) fallbackEmail = '';
+    const outreach = data.job?.outreach || job.outreach || {};
+    const noteText = outreach.outreachNote || outreach.founderNote || '';
+
+    outcomeSec.innerHTML = `
+      <div class="neu-pressed rounded-xl-neu p-4 border border-rose-500/40 bg-rose-950/20 space-y-3">
+        <div class="flex items-center gap-2 text-rose-400 font-bold text-sm">
+          <span>⚠️</span>
+          <span>Manual Action Needed</span>
+        </div>
+        <p class="text-xs text-text-primary leading-relaxed font-medium">
+          ${escapeHtml(friendlyNotice)}
+        </p>
+
+        <!-- Prominent Open & Fill Form Button -->
+        <div class="pt-1">
+          <a href="${escapeHtml(applyTargetUrl)}" target="_blank" rel="noopener" class="w-full neu-btn py-2.5 px-4 rounded-lg-neu neu-accent text-xs font-bold text-center flex items-center justify-center gap-2 shadow-lg transition hover:brightness-110">
+            <span>🚀 Open & Fill Form in Your Browser</span>
+            <span class="text-xs opacity-75">↗</span>
+          </a>
+        </div>
+
+        ${fallbackEmail ? `
+        <div class="mt-2 p-2.5 rounded-lg-neu bg-accent/15 border border-accent/40 space-y-1">
+          <div class="flex items-center gap-1.5 text-accent font-bold text-xs">
+            <span>✉️ Direct Hiring Route Available</span>
+          </div>
+          <p class="text-xs text-text-primary">Send application directly to: <a href="mailto:${fallbackEmail}" class="text-accent underline font-mono font-bold">${fallbackEmail}</a></p>
+        </div>
+        ` : ''}
+      </div>
+
+      ${noteText ? `
+      <div class="space-y-2 pt-1">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-text-primary">Ready-to-Send Laszlo Bock Outreach Note:</span>
+          <button type="button" onclick="copyOutreachFromHud(this)" class="neu-btn px-2.5 py-1 rounded-sm-neu neu-raised-sm text-xs font-semibold text-accent hover:text-white flex items-center gap-1 transition">
+            <span>📋 Copy Note</span>
+          </button>
+        </div>
+        <textarea id="hudOutreachText" readonly class="w-full h-24 rounded-lg-neu neu-pressed p-2.5 text-xs text-text-primary font-sans leading-relaxed resize-none">${escapeHtml(noteText)}</textarea>
+      </div>
+      ` : ''}
+
+      <div class="flex items-center justify-between pt-2">
+        <a href="${escapeHtml(applyTargetUrl)}" target="_blank" rel="noopener" class="neu-btn px-3 py-1.5 rounded-sm-neu neu-raised-sm text-xs font-medium text-text-secondary hover:text-accent">
+          ↗ Open Link
+        </a>
+        <div class="flex items-center gap-2">
+          ${fallbackEmail ? `
+          <a href="mailto:${fallbackEmail}?subject=${encodeURIComponent('Application: ' + (job.title || 'Role') + ' - Shoaib Akhtar')}&body=${encodeURIComponent(noteText)}" class="neu-btn px-4 py-2 rounded-md-neu neu-accent text-xs font-bold transition flex items-center gap-1">
+            <span>✉️ Compose Email</span>
+          </a>
+          ` : ''}
+          <button type="button" onclick="closeCrawlerProgressModal()" class="neu-btn px-3 py-1.5 rounded-sm-neu neu-raised-sm text-xs font-medium text-text-secondary">
+            Close
+          </button>
+          <button type="button" onclick="applyNowJob(currentApplyingJob)" class="neu-btn px-4 py-2 rounded-md-neu neu-raised-sm text-xs font-bold transition">
+            ⚡ Retry Auto Apply
+          </button>
+        </div>
+      </div>
+    `;
+  }
+}
+
+function copyOutreachFromHud(btn) {
+  const txt = document.getElementById('hudOutreachText');
+  if (txt && txt.value) {
+    navigator.clipboard?.writeText(txt.value).then(() => {
+      if (btn) {
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<span>✓ Copied!</span>';
+        setTimeout(() => { btn.innerHTML = orig; }, 2000);
+      }
+    }).catch(() => {});
+  }
+}
+
+async function autoApplyTopMatches() {
+  const topJobs = allAtsJobs.filter(j => {
+    if (j.status === 'applied') return false;
+    const s = j.aiEvaluation?.consensusScore || j.aiEvaluation?.overallScore || j.score || 0;
+    return s >= 7.0;
+  });
+
+  if (topJobs.length === 0) {
+    alert('🎯 All top-matching roles (7+/10) are already applied! Refresh the feed or review remaining opportunities.');
+    return;
+  }
+
+  const ok = confirm(`🚀 Autonomous Batch Apply\n\nFound ${topJobs.length} high-fit roles with scores ≥ 7.0/10:\n` +
+    topJobs.map(j => `• ${j.company}: ${j.title} (${(j.aiEvaluation?.consensusScore || j.score || 7).toFixed(1)}/10)`).join('\n') +
+    `\n\nStart autonomous application for all of them?`);
+
+  if (!ok) return;
+
+  for (let i = 0; i < topJobs.length; i++) {
+    const job = topJobs[i];
+    selectAtsJob(job);
+    await applyNowJob(job);
+    // Pause between batch applications to allow DOM and network to settle
+    await new Promise(r => setTimeout(r, 4000));
+  }
+}
+
 async function applyToSelectedJob() {
   if (!selectedAtsJob) return;
+  await applyNowJob(selectedAtsJob);
+}
+
+async function applyNowJob(job) {
+  if (!job) return;
 
   const credits = await fetchAndUpdateCredits();
   if (credits !== null && credits <= 0) {
@@ -2826,7 +3257,6 @@ async function applyToSelectedJob() {
     return;
   }
 
-  const job = selectedAtsJob;
   if (job.status === 'applied' || job.status === 'applying') return;
 
   job.status = 'applying';
@@ -2837,13 +3267,25 @@ async function applyToSelectedJob() {
     inspApplyText.innerText = '🚀 Submitting in Chrome...';
   }
 
+  // Open consumer-grade live execution HUD
+  openCrawlerProgressModal(job);
+
   try {
     const res = await fetch('/api/ats/apply-now', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jobId: job.jobId })
     });
-    const data = await res.json();
+    
+    let data;
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      data = await res.json();
+    } else {
+      const text = await res.text();
+      const cleanError = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+      data = { success: false, error: cleanError || `Server error (${res.status})` };
+    }
 
     if (res.status === 402 || (data.error && data.error.includes('credits'))) {
       job.status = 'failed';
@@ -2852,8 +3294,20 @@ async function applyToSelectedJob() {
         btnInspApply.disabled = false;
         inspApplyText.innerText = '⚡ Apply automatically';
       }
-      alert(`⚡ Insufficient Credits: ${data.error || '0 credits remaining. Please top up.'}`);
+      closeCrawlerProgressModal();
       openPricingModal();
+      return;
+    }
+
+    if (data.status === 'outreach_only') {
+      job.status = 'outreach_only';
+      job.outreach = data.job?.outreach || job.outreach;
+      selectAtsJob(job);
+      if (btnInspApply && inspApplyText) {
+        btnInspApply.disabled = false;
+        inspApplyText.innerText = '⚡ Auto Apply (Deep Crawler)';
+      }
+      renderCrawlerOutcome('outreach_only', data, job);
       return;
     }
 
@@ -2863,14 +3317,15 @@ async function applyToSelectedJob() {
       selectAtsJob(job);
       fetchAndUpdateCredits();
       console.log('✓ Successfully applied to:', job.title);
+      renderCrawlerOutcome('success', data, job);
     } else {
       job.status = data.status || 'failed';
       selectAtsJob(job);
       if (btnInspApply && inspApplyText) {
         btnInspApply.disabled = false;
-        inspApplyText.innerText = '⚡ Retry Apply';
+        inspApplyText.innerText = '⚡ Retry Auto Apply';
       }
-      alert(`Application status: ${data.message || 'Execution completed.'}`);
+      renderCrawlerOutcome('error', data, job);
     }
   } catch (err) {
     console.error('Error applying to job:', err);
@@ -2878,9 +3333,9 @@ async function applyToSelectedJob() {
     selectAtsJob(job);
     if (btnInspApply && inspApplyText) {
       btnInspApply.disabled = false;
-      inspApplyText.innerText = '⚡ Retry Apply';
+      inspApplyText.innerText = '⚡ Retry Auto Apply';
     }
-    alert(`Apply error: ${err.message}`);
+    renderCrawlerOutcome('error', { message: err.message }, job);
   }
 }
 
@@ -3071,4 +3526,133 @@ function showClientNotificationModal(message, job) {
       setTimeout(() => card.remove(), 400);
     }
   }, 14000);
+}
+
+// Interactive real-browser login message box
+function showLoginRequiredToast(data) {
+  if (!data) return;
+  let toastContainer = document.getElementById('clientToastContainer');
+  if (!toastContainer) {
+    toastContainer = document.createElement('div');
+    toastContainer.id = 'clientToastContainer';
+    toastContainer.className = 'fixed top-4 right-4 z-[400] flex flex-col gap-3 max-w-md w-full pointer-events-none';
+    document.body.appendChild(toastContainer);
+  }
+
+  // Remove any previous waiting box with same id or older waiting login boxes
+  const existing = document.getElementById(`loginBox_${data.id}`);
+  if (existing) existing.remove();
+  toastContainer.querySelectorAll('[data-login-toast="waiting"]').forEach(el => el.remove());
+
+  const siteLabel = (data.platform && data.platform !== 'external')
+    ? data.platform.toUpperCase()
+    : (data.domain || 'WEBSITE');
+
+  const card = document.createElement('div');
+  card.id = `loginBox_${data.id}`;
+  card.setAttribute('data-login-toast', 'waiting');
+  card.className = 'pointer-events-auto neu-raised rounded-xl-neu p-4 border-2 border-highlight shadow-2xl transition-all duration-300 flex flex-col gap-2.5';
+  card.innerHTML = `
+    <div class="flex items-center justify-between border-b border-shadow-dark/40 pb-2">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-highlight animate-ping"></span>
+        <span class="font-bold text-highlight-text text-xs tracking-wide uppercase">Login Required &bull; ${escapeHtml(siteLabel)}</span>
+      </div>
+      <button type="button" class="text-text-muted hover:text-text-primary text-base font-bold px-1.5 rounded cursor-pointer" onclick="skipInteractiveLoginWindow('${escapeHtml(data.id)}')" title="Skip">&times;</button>
+    </div>
+    <div class="text-xs font-medium text-text-primary leading-relaxed">
+      ${escapeHtml(data.message || `Please log in on ${siteLabel} in the opened Chrome window.`)}
+    </div>
+    ${data.job ? `<div class="text-[11px] text-text-secondary neu-pressed px-2.5 py-1.5 rounded-sm-neu">Role: <span class="font-semibold text-text-primary">${escapeHtml(data.job.title || '')}</span>${data.job.company ? ` at ${escapeHtml(data.job.company)}` : ''}</div>` : ''}
+    <div class="text-[11px] font-mono text-text-secondary flex items-center gap-1.5" data-login-status>
+      <span>🌐</span><span>Real Chrome window opened — waiting for login...</span>
+    </div>
+    <div class="flex items-center gap-2 pt-1">
+      <button type="button" onclick="reopenInteractiveLoginWindow('${escapeHtml(data.id)}', '${escapeHtml(data.url || '')}', '${escapeHtml(data.platform || '')}')" class="neu-btn px-3 py-1.5 rounded-sm-neu neu-raised-sm text-[11px] font-semibold text-text-primary" style="min-height:32px;">Focus Browser</button>
+      <button type="button" onclick="completeInteractiveLoginWindow()" class="neu-btn flex-1 px-3 py-1.5 rounded-sm-neu neu-accent text-[11px] font-semibold" style="min-height:32px;">I've Logged In &amp; Save</button>
+      <button type="button" onclick="skipInteractiveLoginWindow('${escapeHtml(data.id)}')" class="neu-btn px-3 py-1.5 rounded-sm-neu neu-raised-sm text-[11px] font-semibold text-text-muted" style="min-height:32px;">Skip</button>
+    </div>
+  `;
+
+  toastContainer.appendChild(card);
+}
+
+function resolveLoginRequiredToast(data) {
+  if (!data) return;
+  const card = document.getElementById(`loginBox_${data.id}`) || document.querySelector('[data-login-toast="waiting"]');
+  if (!card) return;
+
+  card.setAttribute('data-login-toast', data.status || 'resolved');
+  const statusEl = card.querySelector('[data-login-status]');
+  const actionsEl = card.querySelector('.flex.items-center.gap-2.pt-1');
+  if (actionsEl) actionsEl.remove();
+
+  if (data.status === 'saved') {
+    card.classList.remove('border-highlight');
+    card.classList.add('border-success');
+    if (statusEl) {
+      statusEl.className = 'text-xs font-semibold text-success flex items-center gap-1.5';
+      statusEl.innerHTML = `<span>✓</span><span>${escapeHtml(data.message || 'Logged in & credentials saved!')}</span>`;
+    }
+  } else {
+    if (statusEl) {
+      statusEl.className = 'text-xs font-medium text-text-muted flex items-center gap-1.5';
+      statusEl.innerHTML = `<span>ℹ️</span><span>${escapeHtml(data.message || 'Login skipped.')}</span>`;
+    }
+  }
+
+  setTimeout(() => {
+    if (card && card.parentNode) {
+      card.style.opacity = '0';
+      setTimeout(() => card.remove(), 350);
+    }
+  }, 4000);
+}
+
+async function reopenInteractiveLoginWindow(id = '', url = '', platform = '') {
+  const card = id ? document.getElementById(`loginBox_${id}`) : document.querySelector('[data-login-toast="waiting"]');
+  const statusEl = card ? card.querySelector('[data-login-status]') : null;
+  if (statusEl) {
+    statusEl.innerHTML = '<span>⏳</span><span>Bringing Chrome window to front...</span>';
+  }
+  try {
+    const res = await fetch('/api/auth/interactive-login/reopen', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, url, platform })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data && data.success) {
+      if (statusEl) {
+        statusEl.innerHTML = '<span>🌐</span><span>Chrome login window focused — complete sign-in there.</span>';
+      }
+      return;
+    }
+    if (url) {
+      window.open(url, '_blank');
+      if (statusEl) {
+        statusEl.innerHTML = '<span>🌐</span><span>Opened login page in a new browser tab.</span>';
+      }
+    } else if (statusEl) {
+      statusEl.innerHTML = '<span>⚠️</span><span>No active login window found. Try running again.</span>';
+    }
+  } catch (_) {
+    if (url) window.open(url, '_blank');
+  }
+}
+
+async function completeInteractiveLoginWindow() {
+  try {
+    await fetch('/api/auth/interactive-login/complete', { method: 'POST' });
+  } catch (_) {}
+}
+
+async function skipInteractiveLoginWindow(id) {
+  try {
+    await fetch('/api/auth/interactive-login/skip', { method: 'POST' });
+  } catch (_) {}
+  if (id) {
+    const card = document.getElementById(`loginBox_${id}`);
+    if (card) card.remove();
+  }
 }

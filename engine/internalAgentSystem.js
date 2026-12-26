@@ -35,15 +35,14 @@ class InternalAgentSystem {
   }
 
   /**
-   * Format the exact client cancellation message required by user directive:
-   * "Sir, this is the problem we are facing: <problem>. So we are canceling the job apply, you please see another one."
+   * Format clear, actionable client notification message:
    */
   formatClientMessage(problemDetail) {
-    const cleanProblem = String(problemDetail || 'An unresolvable form obstacle was encountered')
+    const cleanProblem = String(problemDetail || 'A platform verification gate was encountered')
       .replace(/^error:\s*/i, '')
       .replace(/\s+/g, ' ')
       .trim();
-    return `Sir, this is the problem we are facing: ${cleanProblem}. So we are canceling the job apply, you please see another one.`;
+    return `Platform Notice: ${cleanProblem}. Personalized Laszlo Bock outreach note has been generated and is ready to send.`;
   }
 
   /**

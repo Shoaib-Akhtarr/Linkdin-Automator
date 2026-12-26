@@ -284,6 +284,14 @@ class CVValidator {
       warnings.push(`Professional summary may be too lengthy (${summaryLen} chars) for a 1-page ATS resume.`);
     }
 
+    // Quality rules: discourage repetitive templates, trivial I/O micro-metrics, and unbacked specialized skills
+    if (/Accomplished\s+.*?\s+as measured by/i.test(textBlob)) {
+      warnings.push('Detected repetitive "Accomplished ... as measured by" bullet template.');
+    }
+    if (/0\.42ms telemetry|1\.18ms routing|\b8\/8\b/i.test(textBlob)) {
+      warnings.push('Detected trivial micro-metric or tiny pass-count framing in CV bullets.');
+    }
+
     return {
       passed: warnings.length === 0,
       warnings

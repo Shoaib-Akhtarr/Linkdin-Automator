@@ -213,7 +213,7 @@ class EligibilityEngine {
     }
 
     // 0.1 TOP GIANTS & FAMOUS UNICORNS BLACKLIST
-    if (GIANTS_BLACKLIST.has(comp) || GIANTS_BLACKLIST.has(slug) || Array.from(GIANTS_BLACKLIST).some(b => comp.includes(b))) {
+    if (GIANTS_BLACKLIST.has(comp) || GIANTS_BLACKLIST.has(slug) || Array.from(GIANTS_BLACKLIST).some(b => new RegExp(`\\b${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(comp))) {
       return {
         eligible: false,
         reason: `Blacklisted Top/Unicorn Company: "${job.company}"`,

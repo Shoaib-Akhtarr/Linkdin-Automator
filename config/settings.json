@@ -1,5 +1,5 @@
 {
-  "activePlatform": "all",
+  "activePlatform": "otta",
   "directCompanyAts": {
     "enabled": true,
     "autoApply": true,
@@ -9,7 +9,7 @@
   "excludeSeniorLevels": true,
   "platforms": {
     "linkedin": {
-      "enabled": true,
+      "enabled": false,
       "name": "LinkedIn"
     },
     "wellfound": {
@@ -44,19 +44,20 @@
   "search": {
     "keywords": [
       "AI Engineer",
-      "Machine Learning Engineer",
       "LLM Engineer",
-      "Python Developer",
-      "Full Stack Engineer",
-      "Backend Engineer",
-      "Generative AI Engineer"
+      "Applied AI Engineer",
+      "Python Engineer",
+      "ML Engineer",
+      "Full Stack AI",
+      "Forward Deployed Engineer",
+      "Forward Deployed AI Engineer"
     ],
     "location": "Worldwide",
     "workplaceType": "remote",
     "remoteOnly": true,
     "easyApplyOnly": false,
     "applyType": "all",
-    "datePosted": "pastWeek",
+    "datePosted": "",
     "experienceLevels": [],
     "blacklistCompanies": [
       "CyberCoders",
@@ -84,7 +85,7 @@
     "easyApplyMode": "autonomous",
     "externalMode": "autonomous",
     "maxPerCategory": 0,
-    "dailyApplicationLimit": 30,
+    "dailyApplicationLimit": 317,
     "minDelayMs": 2000,
     "maxDelayMs": 5000,
     "cdpPort": 9222,
@@ -92,7 +93,7 @@
     "autoSubmitInAutonomousMode": true,
     "pauseForReviewInHybridMode": false,
     "skipOnUnmatchedRequiredFields": false,
-    "headless": true,
+    "headless": false,
     "chromeProfile": {
       "dir": "Profile 4",
       "name": "Shoaib",
@@ -138,6 +139,7 @@
   "auth": {
     "linkedin": true,
     "wellfound": true,
-    "ycombinator": true
+    "ycombinator": true,
+    "otta": true
   }
 }

@@ -72,7 +72,8 @@ const CV_RULES = [
 class CVMatcher {
   constructor() {
     this.rules = CV_RULES;
-    this.cvDirectory = path.join('C:', 'Users', 'mshoa', 'OneDrive', 'Desktop', "cv's with Ex");
+    const defaultArchiveDir = path.join('C:', 'Users', 'mshoa', 'OneDrive', 'Desktop', "cv's with Ex");
+    this.cvDirectory = process.env.CV_ARCHIVE_DIR || (fs.existsSync(defaultArchiveDir) ? defaultArchiveDir : path.join(__dirname, '..', 'assets'));
   }
 
   /**

@@ -21,6 +21,13 @@ data/tailored_cvs/*.pdf
 scripts/*.jpg
 scripts/*.png
 scripts/*.html
+data/current_page.png
+daily_report_*.pdf
+scratch_*.js
+
+# Python Cache
+__pycache__/
+*.pyc
 
 # Build Outputs & Binary Archives
 dist/

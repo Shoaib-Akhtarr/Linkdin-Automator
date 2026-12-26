@@ -588,8 +588,14 @@ class CompanyAtsEngine {
       const expEval = this.evaluateExperienceRequirement(job.description);
       if (!expEval.passes) continue;
 
-      // 5. Deduplication
-      const sig = `${(job.company || '').toLowerCase()}___${(job.title || '').toLowerCase()}`;
+      // 5. Deduplication (collapse regional clones like "Role (Remote - UK)" vs "Role (Remote - Greece)")
+      const normalizedTitle = (job.title || '')
+        .toLowerCase()
+        .replace(/\(\s*remote[^)]*\)/g, '')
+        .replace(/\s*[-–—]\s*remote\b.*$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const sig = `${(job.company || '').toLowerCase()}___${normalizedTitle}`;
       if (existingJobIds.has(job.jobId) || seenSignatures.has(sig)) continue;
       if (tracker.findPriorApplication(job)) continue;
       seenSignatures.add(sig);
@@ -796,47 +802,64 @@ class CompanyAtsEngine {
    * Step 5: Execute Approved / Autonomous Application
    */
   async approveAndApply(jobId, page, options = {}) {
-    const atsData = this.loadAtsJobs();
-    const job = atsData.jobs.find(j => j.jobId === jobId);
+    let job = options.job || (typeof jobId === 'object' ? jobId : null);
+    let atsData = null;
 
     if (!job) {
-      return { status: 'error', message: `Job ${jobId} not found in ats_jobs.json` };
+      if (!jobId) {
+        return { status: 'error', message: 'Missing jobId for ATS lookup' };
+      }
+      atsData = this.loadAtsJobs();
+      job = (atsData.jobs || []).find(j => j.jobId && j.jobId === jobId);
+    }
+
+    if (!job) {
+      return { status: 'error', message: `Job ${jobId} not found in ATS records` };
     }
 
     const update = options.onStatusUpdate || console.log;
-    update(`🚀 Auto-Applying for: "${job.title}" at "${job.company}" on ${job.platform.toUpperCase()}`);
+    update(`🚀 Auto-Applying for: "${job.title}" at "${job.company}" on ${(job.platform || 'ats').toUpperCase()}`);
 
     try {
       const applyResult = await this.externalApply.applyDirectUrl(page, job, {
         ...options,
         mode: 'autonomous',
-        force: true,
-        clearance: true,
-        manualApproval: true
+        force: options.force ?? true,
+        clearance: options.clearance ?? true,
+        manualApproval: options.manualApproval ?? true
       });
 
       if (applyResult.status === 'applied') {
         job.status = 'applied';
         job.appliedAt = new Date().toISOString();
-        tracker.record({
-          jobId: job.jobId,
-          title: job.title,
-          company: job.company,
-          location: job.location,
-          url: job.url,
-          status: 'applied',
-          platform: 'remote_ats',
-          notes: `Direct ATS auto-applied (${job.platform})`,
-          description: job.description
-        });
-        this.saveAtsJobs(atsData);
+        const priorRec = tracker.findPriorApplication(job);
+        const alreadyRecorded = priorRec && ['applied', 'applied_confirmed'].includes(String(priorRec.status || '').toLowerCase());
+        if (!alreadyRecorded) {
+          tracker.record({
+            jobId: job.jobId,
+            title: job.title,
+            company: job.company,
+            location: job.location,
+            url: job.url || job.applyUrl,
+            status: 'applied',
+            platform: job.platform || 'remote_ats',
+            cvUsed: applyResult.tailoredCV || job.tailoredCV,
+            notes: `Direct ATS auto-applied (${job.platform || 'ats'})`,
+            description: job.description
+          });
+        }
+        if (atsData) this.saveAtsJobs(atsData);
       } else if (applyResult.status === 'needs_user_login') {
         job.status = 'needs_user_login';
-        this.saveAtsJobs(atsData);
+        if (atsData) this.saveAtsJobs(atsData);
+      } else if (applyResult.status === 'outreach_only') {
+        job.status = 'outreach_only';
+        job.failureReason = applyResult.reason || applyResult.message || 'Direct outreach required';
+        if (atsData) this.saveAtsJobs(atsData);
       } else {
         job.status = applyResult.status || 'failed';
-        job.failureReason = applyResult.message || 'Apply execution returned unapplied status';
-        this.saveAtsJobs(atsData);
+        job.failureReason = applyResult.reason || applyResult.message || 'Apply execution returned unapplied status';
+        if (atsData) this.saveAtsJobs(atsData);
       }
 
       return applyResult;
@@ -844,7 +867,7 @@ class CompanyAtsEngine {
       update(`❌ Error applying to ATS role: ${err.message}`);
       job.status = 'failed';
       job.failureReason = err.message;
-      this.saveAtsJobs(atsData);
+      if (atsData) this.saveAtsJobs(atsData);
       return { status: 'failed', message: err.message };
     }
   }

@@ -1,6 +1,13 @@
 const dns = require('dns');
 try { dns.setDefaultResultOrder('ipv4first'); } catch (_) {}
 
+process.on('uncaughtException', (err) => {
+  console.error('[UNCAUGHT EXCEPTION]', err);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[UNHANDLED REJECTION]', reason);
+});
+
 // Load local .env credentials
 require('./engine/envLoader');
 
@@ -22,6 +29,7 @@ const outreachGenerator = require('./engine/outreachGenerator');
 const triAiEvaluator = require('./engine/triAiEvaluator');
 const cloudAiGateway = require('./engine/cloudAiGateway');
 const eligibilityEngine = require('./engine/eligibilityEngine');
+const aiKeywordEngine = require('./engine/aiKeywordEngine');
 const { exec } = require('child_process');
 
 const app = express();
@@ -54,6 +62,8 @@ orchestrator.on('client_message', data => broadcastEvent('client_message', data)
 orchestrator.on('auth_challenge_required', data => broadcastEvent('auth_challenge_required', data));
 autoLoginEngine.on('log', entry => broadcastEvent('log', { timestamp: new Date().toLocaleTimeString(), message: entry.text, type: entry.type || 'info' }));
 autoLoginEngine.on('challenge_created', data => broadcastEvent('auth_challenge_required', data));
+autoLoginEngine.on('login_required', data => broadcastEvent('login_required', data));
+autoLoginEngine.on('login_resolved', data => broadcastEvent('login_resolved', data));
 scheduler.on('status', status => broadcastEvent('autopilot_status', status));
 
 // SSE Endpoint for real-time frontend streaming
@@ -68,6 +78,7 @@ app.get('/api/events', (req, res) => {
   // Send initial state on connection
   const initial = orchestrator.getStatus();
   initial.autopilot = scheduler.getStatus();
+  initial.activeLogin = autoLoginEngine.getActiveInteractiveLogin();
   res.write(`event: init\ndata: ${JSON.stringify(initial)}\n\n`);
 
   req.on('close', () => {
@@ -148,11 +159,15 @@ app.get('/api/profile', (req, res) => {
   }
 });
 
-app.post('/api/profile', (req, res) => {
+app.post('/api/profile', async (req, res) => {
   try {
     fs.writeFileSync(PROFILE_FILE, JSON.stringify(req.body, null, 2));
     questionEngine.reloadProfile();
-    res.json({ success: true });
+    eligibilityEngine.loadCandidateProfile();
+    // Auto-generate AI search keywords matching updated profile & stack
+    const keywords = await aiKeywordEngine.generateKeywordsFromProfile();
+    orchestrator.reloadSettings();
+    res.json({ success: true, keywords });
   } catch (e) {
     res.status(500).json({ error: 'Failed to save profile.json' });
   }
@@ -362,6 +377,29 @@ app.get('/api/auth/challenge/:platform', (req, res) => {
   res.json({ hasChallenge, platform });
 });
 
+app.get('/api/auth/interactive-login/active', (req, res) => {
+  res.json({ active: autoLoginEngine.getActiveInteractiveLogin() });
+});
+
+app.post('/api/auth/interactive-login/complete', (req, res) => {
+  const ok = autoLoginEngine.completeInteractiveLogin();
+  res.json({ success: ok });
+});
+
+app.post('/api/auth/interactive-login/skip', (req, res) => {
+  const ok = autoLoginEngine.skipInteractiveLogin();
+  res.json({ success: ok });
+});
+
+app.post('/api/auth/interactive-login/reopen', async (req, res) => {
+  const { url, platform } = req.body || {};
+  const result = await autoLoginEngine.reopenInteractiveLogin({ url, platform });
+  if (typeof result === 'object' && result !== null) {
+    return res.json(result);
+  }
+  res.json({ success: Boolean(result) });
+});
+
 // Standalone System, Onboarding & Chrome Profile Endpoints
 // ==========================================
 
@@ -546,19 +584,10 @@ app.post('/api/resume/upload', async (req, res) => {
   }
 });
 
-// 6b. Generate job titles from existing resume via Groq
+// 6b. Generate job titles & search keywords from profile & resume via Groq AI
 app.post('/api/resume/generate-titles', async (req, res) => {
   try {
-    const resumeTxtPath = path.join(__dirname, 'assets', 'resume.txt');
-    let resumeText = '';
-    if (fs.existsSync(resumeTxtPath)) {
-      resumeText = fs.readFileSync(resumeTxtPath, 'utf8');
-    }
-    const titles = await resumeParser.generateJobTitlesWithGroq(resumeText);
-    const settings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf-8'));
-    if (!settings.search) settings.search = {};
-    settings.search.keywords = titles;
-    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+    const titles = await aiKeywordEngine.generateKeywordsFromProfile();
     orchestrator.reloadSettings();
     const currentCredits = cloudAiGateway.getCachedCredits();
     res.json({ success: true, titles, credits: currentCredits });
@@ -568,80 +597,111 @@ app.post('/api/resume/generate-titles', async (req, res) => {
 });
 
 // ==========================================
-// Unified Multi-Platform Jobs API (Ashby, Greenhouse, Lever, Hacker News, Remote Boards, Wellfound)
+// Unified Multi-Platform Jobs Helper & API (Ashby, Greenhouse, Lever, Hacker News, Remote Boards, Wellfound, LinkedIn, YC)
 // ==========================================
+function getUnifiedJobsList() {
+  const data = orchestrator.companyAtsEngine.loadAtsJobs();
+  let jobs = Array.isArray(data.jobs) ? [...data.jobs] : [];
+
+  const seenIds = new Set(jobs.map(j => j.jobId));
+  const seenSignatures = new Set(jobs.map(j => `${(j.company || '').toLowerCase()}___${(j.title || '').toLowerCase()}`));
+
+  const sources = [
+    path.join(__dirname, 'data', 'ats_discovered_jobs.json'),
+    path.join(__dirname, 'data', 'hn_discovered_jobs.json'),
+    path.join(__dirname, 'data', 'remote_boards_jobs.json'),
+    path.join(__dirname, 'data', 'linkedin_discovered_jobs.json'),
+    path.join(__dirname, 'data', 'yc_discovered_jobs.json'),
+    path.join(__dirname, 'data', 'wellfound_discovered_jobs.json')
+  ];
+
+  for (const src of sources) {
+    if (fs.existsSync(src)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(src, 'utf8'));
+        for (const j of (parsed.jobs || [])) {
+          const sig = `${(j.company || '').toLowerCase()}___${(j.title || '').toLowerCase()}`;
+          if (!seenIds.has(j.jobId) && !seenSignatures.has(sig)) {
+            jobs.push(j);
+            seenIds.add(j.jobId);
+            seenSignatures.add(sig);
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  if (orchestrator.remoteBoardsEngine && Array.isArray(orchestrator.remoteBoardsEngine.cachedJobs)) {
+    for (const j of orchestrator.remoteBoardsEngine.cachedJobs) {
+      const sig = `${(j.company || '').toLowerCase()}___${(j.title || '').toLowerCase()}`;
+      if (!seenIds.has(j.jobId) && !seenSignatures.has(sig)) {
+        jobs.push(j);
+        seenIds.add(j.jobId);
+        seenSignatures.add(sig);
+      }
+    }
+  }
+
+  // Universal Profile-Driven Gate (Eligibility, Seniority & Startup Filter)
+  return jobs.filter(j => {
+    const evalResult = eligibilityEngine.evaluateEligibility(j, { excludeSeniorLevels: true });
+    return evalResult.eligible;
+  });
+}
+
+function findUnifiedJobById(jobId) {
+  if (!jobId) return null;
+  const all = getUnifiedJobsList();
+  return all.find(j => j.jobId === jobId) || null;
+}
+
+function updateUnifiedJobStatus(jobId, updates) {
+  let matchedJob = null;
+  // 1. ats_jobs.json
+  try {
+    const atsData = orchestrator.companyAtsEngine.loadAtsJobs();
+    if (atsData && Array.isArray(atsData.jobs)) {
+      const idx = atsData.jobs.findIndex(j => j.jobId === jobId);
+      if (idx !== -1) {
+        Object.assign(atsData.jobs[idx], updates);
+        matchedJob = atsData.jobs[idx];
+        orchestrator.companyAtsEngine.saveAtsJobs(atsData);
+      }
+    }
+  } catch (_) {}
+
+  // 2. other discovery sources
+  const otherSources = [
+    path.join(__dirname, 'data', 'ats_discovered_jobs.json'),
+    path.join(__dirname, 'data', 'hn_discovered_jobs.json'),
+    path.join(__dirname, 'data', 'remote_boards_jobs.json'),
+    path.join(__dirname, 'data', 'linkedin_discovered_jobs.json'),
+    path.join(__dirname, 'data', 'yc_discovered_jobs.json'),
+    path.join(__dirname, 'data', 'wellfound_discovered_jobs.json')
+  ];
+
+  for (const src of otherSources) {
+    if (fs.existsSync(src)) {
+      try {
+        const raw = fs.readFileSync(src, 'utf8');
+        const parsed = JSON.parse(raw);
+        const list = Array.isArray(parsed) ? parsed : (parsed.jobs || []);
+        const target = list.find(j => j.jobId === jobId);
+        if (target) {
+          Object.assign(target, updates);
+          matchedJob = matchedJob || target;
+          fs.writeFileSync(src, JSON.stringify(parsed, null, 2), 'utf8');
+        }
+      } catch (_) {}
+    }
+  }
+  return matchedJob;
+}
+
 app.get('/api/ats/jobs', (req, res) => {
   try {
     const data = orchestrator.companyAtsEngine.loadAtsJobs();
-    let jobs = Array.isArray(data.jobs) ? [...data.jobs] : [];
-
-    const seenIds = new Set(jobs.map(j => j.jobId));
-    const seenSignatures = new Set(jobs.map(j => `${(j.company || '').toLowerCase()}___${(j.title || '').toLowerCase()}`));
-
-    // 1. Merge Direct Discovered ATS Jobs
-    const discPath = path.join(__dirname, 'data', 'ats_discovered_jobs.json');
-    if (fs.existsSync(discPath)) {
-      try {
-        const disc = JSON.parse(fs.readFileSync(discPath, 'utf8'));
-        for (const j of (disc.jobs || [])) {
-          const sig = `${(j.company || '').toLowerCase()}___${(j.title || '').toLowerCase()}`;
-          if (!seenIds.has(j.jobId) && !seenSignatures.has(sig)) {
-            jobs.push(j);
-            seenIds.add(j.jobId);
-            seenSignatures.add(sig);
-          }
-        }
-      } catch (_) {}
-    }
-
-    // 2. Merge Hacker News "Who is Hiring" direct founder jobs
-    const hnPath = path.join(__dirname, 'data', 'hn_discovered_jobs.json');
-    if (fs.existsSync(hnPath)) {
-      try {
-        const hn = JSON.parse(fs.readFileSync(hnPath, 'utf8'));
-        for (const j of (hn.jobs || [])) {
-          const sig = `${(j.company || '').toLowerCase()}___${(j.title || '').toLowerCase()}`;
-          if (!seenIds.has(j.jobId) && !seenSignatures.has(sig)) {
-            jobs.push(j);
-            seenIds.add(j.jobId);
-            seenSignatures.add(sig);
-          }
-        }
-      } catch (_) {}
-    }
-
-    // 3. Merge Remote Boards cached jobs (RemoteOK, Jobicy, WeWorkRemotely, Remotive)
-    const rbPath = path.join(__dirname, 'data', 'remote_boards_jobs.json');
-    if (fs.existsSync(rbPath)) {
-      try {
-        const rb = JSON.parse(fs.readFileSync(rbPath, 'utf8'));
-        for (const j of (rb.jobs || [])) {
-          const sig = `${(j.company || '').toLowerCase()}___${(j.title || '').toLowerCase()}`;
-          if (!seenIds.has(j.jobId) && !seenSignatures.has(sig)) {
-            jobs.push(j);
-            seenIds.add(j.jobId);
-            seenSignatures.add(sig);
-          }
-        }
-      } catch (_) {}
-    }
-    if (orchestrator.remoteBoardsEngine && Array.isArray(orchestrator.remoteBoardsEngine.cachedJobs)) {
-      for (const j of orchestrator.remoteBoardsEngine.cachedJobs) {
-        const sig = `${(j.company || '').toLowerCase()}___${(j.title || '').toLowerCase()}`;
-        if (!seenIds.has(j.jobId) && !seenSignatures.has(sig)) {
-          jobs.push(j);
-          seenIds.add(j.jobId);
-          seenSignatures.add(sig);
-        }
-      }
-    }
-
-    // 3.5. Universal Profile-Driven Gate (Eligibility, Seniority & Startup Filter)
-    // Synchronized 100% with Telemetry/Autopilot through EligibilityEngine
-    jobs = jobs.filter(j => {
-      const evalResult = eligibilityEngine.evaluateEligibility(j, { excludeSeniorLevels: true });
-      return evalResult.eligible;
-    });
+    const jobs = getUnifiedJobsList();
 
     // 4. Enrich each job and cross-check against Application History (Tracker)
     const enriched = jobs.map(j => {
@@ -713,8 +773,7 @@ app.post('/api/ats/evaluate-job', async (req, res) => {
   const { jobId, forceRefresh } = req.body;
   if (!jobId) return res.status(400).json({ error: 'Missing jobId' });
 
-  const atsData = orchestrator.companyAtsEngine.loadAtsJobs();
-  const job = (atsData.jobs || []).find(j => j.jobId === jobId);
+  const job = findUnifiedJobById(jobId);
   if (!job) return res.status(404).json({ error: 'Job not found in records' });
 
   try {
@@ -725,14 +784,108 @@ app.post('/api/ats/evaluate-job', async (req, res) => {
   }
 });
 
+async function applyLinkedInJob(page, job, orch) {
+  const update = msg => orch.log(msg, 'info');
+  const targetUrl = job.applyUrl || job.url;
+  update(`🚀 [LinkedIn Apply] Opening listing: "${job.title}" at "${job.company}" (${targetUrl})`);
+
+  try {
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 35000 });
+    await browserBridge.humanDelay(2000, 3000);
+
+    const curUrl = page.url() || '';
+    const needsLinkedInAuth = curUrl.includes('/login') || curUrl.includes('/authwall') || curUrl.includes('/uas/login') || !(await browserBridge.isLinkedInLoggedIn());
+    if (needsLinkedInAuth) {
+      update('🔐 [LinkedIn] Not logged in. Opening real Chrome window for login & saving credentials...');
+      const loginRes = await autoLoginEngine.promptInteractiveLogin({
+        platform: 'linkedin',
+        url: 'https://www.linkedin.com/login',
+        job,
+        message: `LinkedIn login required to apply for "${job.title}" at "${job.company}". Please sign in in the opened Chrome window.`,
+        targetPage: page
+      });
+      if (loginRes && loginRes.status === 'logged_in') {
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 35000 }).catch(() => {});
+        await browserBridge.humanDelay(2000, 3000);
+      } else {
+        return { status: 'skipped', message: 'LinkedIn login required (skipped or incomplete)' };
+      }
+    }
+
+    const detected = await orch.searchEngine.detectApplyButton(page, update);
+
+    if (detected.type === 'already_applied') {
+      update(`✓ LinkedIn confirms already applied for "${job.title}".`);
+      return { status: 'already_applied', message: detected.message || 'Already applied on LinkedIn' };
+    }
+
+    if (detected.type === 'closed') {
+      update(`🔒 Role closed by employer: "${job.title}".`);
+      return { status: 'failed', message: 'Position closed by employer on LinkedIn' };
+    }
+
+    if (detected.type === 'easy_apply') {
+      update(`⚡ Found direct LinkedIn "Easy Apply" button! Launching Easy Apply modal handler...`);
+      await detected.element.click({ force: true });
+      await browserBridge.humanDelay(1000, 2000);
+
+      const eaMode = orch.settings.execution?.easyApplyMode || orch.settings.execution?.mode || 'autonomous';
+      const result = await orch.raceWithInteractiveLoginTimeout(
+        orch.easyApplyModal.handleModal(job, {
+          mode: eaMode,
+          settings: orch.settings,
+          onStatusUpdate: update,
+          isCancelled: () => orch.isStopped || orch.state === 'stopped',
+          orchestrator: orch
+        }),
+        75000,
+        'Easy Apply operation timed out (75s limit)'
+      );
+      return result;
+    }
+
+    if (detected.type === 'external_apply') {
+      update(`🌐 LinkedIn listing links to external company career portal. Routing to External Apply Engine...`);
+      const extMode = orch.settings.execution?.externalMode || orch.settings.execution?.mode || 'autonomous';
+      const result = await orch.raceWithInteractiveLoginTimeout(
+        orch.externalApplyEngine.handleExternalApply(page, job, {
+          mode: extMode,
+          settings: orch.settings,
+          onStatusUpdate: update,
+          isCancelled: () => orch.isStopped || orch.state === 'stopped',
+          orchestrator: orch
+        }),
+        65000,
+        'External portal operation timed out (65s limit)'
+      );
+      return result;
+    }
+
+    // Fallback: Check if description has direct email
+    const desc = job.description || '';
+    const emailMatch = desc.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    if (emailMatch) {
+      job.contactEmail = emailMatch[0];
+      return {
+        status: 'outreach_only',
+        message: `Direct email required: ${emailMatch[0]}`
+      };
+    }
+
+    return { status: 'failed', message: 'No direct or external Apply button detected on LinkedIn listing' };
+  } catch (err) {
+    update(`❌ [LinkedIn Apply Error] ${err.message}`);
+    return { status: 'failed', message: err.message };
+  }
+}
+
 app.post('/api/ats/apply-now', async (req, res) => {
   const { jobId } = req.body;
   if (!jobId) {
     return res.status(400).json({ error: 'Missing jobId' });
   }
 
-  const atsData = orchestrator.companyAtsEngine.loadAtsJobs();
-  const job = (atsData.jobs || []).find(j => j.jobId === jobId);
+  const job = findUnifiedJobById(jobId);
   if (!job) {
     return res.status(404).json({ error: `Job ${jobId} not found in ATS records` });
   }
@@ -746,54 +899,100 @@ app.post('/api/ats/apply-now', async (req, res) => {
     });
   }
 
-  orchestrator.log(`⚡ [1-Click ATS Apply] Launching autonomous apply: "${job.title}" at "${job.company}" (${job.platform.toUpperCase()})`, 'info');
+  orchestrator.log(`⚡ [1-Click ATS Apply] Launching autonomous apply: "${job.title}" at "${job.company}" (${(job.platform || 'ats').toUpperCase()})`, 'info');
   
   job.status = 'applying';
-  orchestrator.companyAtsEngine.saveAtsJobs(atsData);
+  updateUnifiedJobStatus(jobId, { status: 'applying' });
   broadcastEvent('ats_job_update', job);
 
+  let isolatedPage = null;
   try {
-    const page = await browserBridge.getPage();
-    const result = await orchestrator.companyAtsEngine.approveAndApply(jobId, page, {
-      mode: 'autonomous',
-      force: true,
-      clearance: true,
-      manualApproval: true,
-      settings: orchestrator.settings,
-      onStatusUpdate: msg => orchestrator.log(msg, 'info')
+    await browserBridge.connect();
+    const ctx = browserBridge.context;
+    isolatedPage = ctx ? await ctx.newPage() : await browserBridge.getPage();
+    const jobClone = { ...job };
+    let result = null;
+
+    if (job.platform === 'wellfound') {
+      result = await orchestrator.wellfoundEngine.applyJob(isolatedPage, jobClone, {
+        mode: 'autonomous',
+        settings: orchestrator.settings,
+        onStatusUpdate: msg => orchestrator.log(msg, 'info')
+      });
+    } else if (job.platform === 'linkedin') {
+      result = await applyLinkedInJob(isolatedPage, jobClone, orchestrator);
+    } else {
+      result = await orchestrator.companyAtsEngine.approveAndApply(jobId, isolatedPage, {
+        job: jobClone,
+        mode: 'autonomous',
+        force: true,
+        clearance: true,
+        manualApproval: true,
+        settings: orchestrator.settings,
+        onStatusUpdate: msg => orchestrator.log(msg, 'info')
+      });
+    }
+
+    const isApplied = result?.status === 'applied';
+    const finalStatus = isApplied ? 'applied' : (result?.status || 'failed');
+
+    updateUnifiedJobStatus(jobId, {
+      status: finalStatus,
+      appliedAt: isApplied ? new Date().toISOString() : undefined,
+      failureReason: isApplied ? undefined : (result?.message || 'Apply execution did not complete')
     });
 
-    const updatedData = orchestrator.companyAtsEngine.loadAtsJobs();
-    const updatedJob = (updatedData.jobs || []).find(j => j.jobId === jobId) || job;
-    updatedJob.outreach = outreachGenerator.generateOutreach(updatedJob.company, updatedJob.title);
+    const updatedJob = findUnifiedJobById(jobId) || job;
+    updatedJob.status = finalStatus;
+    updatedJob.outreach = outreachGenerator.generateOutreach(updatedJob.company, updatedJob.title, {
+      hasApplied: isApplied,
+      isDirectOutreach: finalStatus === 'outreach_only',
+      description: updatedJob.description
+    });
     broadcastEvent('ats_job_update', updatedJob);
 
-    if (result?.status === 'applied') {
+    if (result?.status === 'outreach_only') {
+      return res.json({
+        success: false,
+        status: 'outreach_only',
+        message: result?.message || 'Direct outreach required. Tailored Laszlo Bock outreach note is ready in the Outreach tab!',
+        job: updatedJob
+      });
+    }
+
+    if (isApplied) {
       const newBal = cloudAiGateway.deductCredits(5);
       orchestrator.log(`⚡ [Credit System] 5 credits used for ATS application to "${job.company}". Balance: ${newBal}`, 'info');
       broadcastEvent('credits_update', { credits: newBal });
     }
 
     res.json({
-      success: result?.status === 'applied',
-      status: updatedJob.status,
-      message: result?.message || (result?.status === 'applied' ? 'Application submitted successfully!' : 'Completed with status: ' + updatedJob.status),
+      success: isApplied,
+      status: finalStatus,
+      message: result?.message || (isApplied ? 'Application submitted successfully!' : 'Completed with status: ' + finalStatus),
       job: updatedJob
     });
   } catch (err) {
     orchestrator.log(`❌ [1-Click ATS Apply Error] ${err.message}`, 'error');
     job.status = 'failed';
     job.failureReason = err.message;
-    orchestrator.companyAtsEngine.saveAtsJobs(atsData);
+    updateUnifiedJobStatus(jobId, { status: 'failed', failureReason: err.message });
     broadcastEvent('ats_job_update', job);
     res.status(500).json({ success: false, error: err.message });
+  } finally {
+    if (isolatedPage && !isolatedPage.isClosed()) {
+      await isolatedPage.close().catch(() => {});
+    }
   }
 });
 
 app.post('/api/ats/refresh', (req, res) => {
-  orchestrator.log('🔄 [Multi-Platform] Running universal job discovery across Startup ATS, Hacker News, and Remote Boards...', 'info');
+  orchestrator.log('🔄 [Multi-Platform] Running universal job discovery across Greenhouse, LinkedIn, Y Combinator, Ashby, Hacker News, and Remote Boards...', 'info');
   const atsScript = path.join(__dirname, 'scripts', 'ats_finder.py');
   const hnScript = path.join(__dirname, 'scripts', 'hn_hiring_finder.py');
+  const ghScript = path.join(__dirname, 'scripts', 'fetch_greenhouse_now.js');
+  const liScript = path.join(__dirname, 'scripts', 'harvest_linkedin_jobs.js');
+  const ycScript = path.join(__dirname, 'scripts', 'harvest_yc_jobs.js');
 
   // Trigger Remote Boards fetch in parallel
   try {
@@ -802,13 +1001,13 @@ app.post('/api/ats/refresh', (req, res) => {
     }
   } catch (_) {}
 
-  // Run ATS finder and HN finder
-  exec(`python "${atsScript}" --sync && python "${hnScript}" --track auto --sync`, (err, stdout, stderr) => {
+  // Run all platform harvesters in parallel / sequence
+  exec(`node "${ghScript}" && node "${liScript}" && node "${ycScript}" && python "${atsScript}" --sync && python "${hnScript}" --track auto --sync`, (err, stdout, stderr) => {
     if (err) {
       orchestrator.log(`⚠️ Discovery notice: ${err.message}`, 'warn');
     }
     const data = orchestrator.companyAtsEngine.loadAtsJobs();
-    orchestrator.log(`✓ [Universal Discovery Complete] Synchronized multi-platform startup feed.`, 'success');
+    orchestrator.log(`✓ [Universal Discovery Complete] Synchronized multi-platform startup feed across all channels.`, 'success');
     broadcastEvent('ats_refreshed', { count: data.jobs?.length || 0 });
     res.json({ success: true, count: data.jobs?.length || 0 });
   });
@@ -831,7 +1030,7 @@ app.post('/api/hn/refresh', (req, res) => {
   const track = req.query.track || 'auto';
   orchestrator.log(`🚀 [Hacker News Discovery] Harvester fetching latest 'Who is hiring' thread (Track: ${track.toUpperCase()})...`, 'info');
   const pyScript = path.join(__dirname, 'scripts', 'hn_hiring_finder.py');
-  exec(`python "${pyScript}" --track ${track} --sync`, (err, stdout, stderr) => {
+  exec(`python "${pyScript}" --track ${track} --sync`, async (err, stdout, stderr) => {
     if (err) {
       orchestrator.log(`⚠️ HN discovery error: ${err.message}`, 'warn');
       return res.status(500).json({ error: err.message });
@@ -841,13 +1040,45 @@ app.post('/api/hn/refresh', (req, res) => {
     if (fs.existsSync(hnPath)) {
       try {
         const data = JSON.parse(fs.readFileSync(hnPath, 'utf8'));
-        count = data.jobs?.length || 0;
+        const jobs = data.jobs || [];
+        count = jobs.length;
+        if (jobs.length > 0) {
+          orchestrator.log(`⚡ [AI Gold Extractor] Activating AI Intelligence to extract exact apply links, founder contacts & tech stacks...`, 'info');
+          const hnAiGoldExtractor = require('./engine/hnAiGoldExtractor');
+          hnAiGoldExtractor.enhanceAllJobs(jobs, 4, (msg) => orchestrator.log(msg, 'info'))
+            .then(enriched => {
+              hnAiGoldExtractor.syncFiles(enriched);
+              orchestrator.log(`✓ [AI Gold Extractor] 100% of HN roles enriched with validated apply URLs and founder notes.`, 'success');
+              broadcastEvent('hn_refreshed', { count: enriched.length });
+            })
+            .catch(e => console.warn('[AI Gold Extractor] Background enhancement notice:', e.message));
+        }
       } catch (_) {}
     }
-    orchestrator.log(`✓ [HN Discovery Complete] Harvester captured ${count} roles with direct emails & portals.`, 'success');
+    orchestrator.log(`✓ [HN Discovery Complete] Harvester captured ${count} roles. AI Gold Extractor running in background.`, 'success');
     broadcastEvent('hn_refreshed', { count });
     res.json({ success: true, count });
   });
+});
+
+app.post('/api/hn/enhance-ai', async (req, res) => {
+  try {
+    const hnPath = path.join(__dirname, 'data', 'hn_discovered_jobs.json');
+    if (!fs.existsSync(hnPath)) {
+      return res.json({ success: false, message: 'No HN jobs found' });
+    }
+    const data = JSON.parse(fs.readFileSync(hnPath, 'utf8'));
+    const jobs = data.jobs || [];
+    orchestrator.log(`⚡ [AI Gold Extractor] Manual AI enhancement triggered for ${jobs.length} HN postings...`, 'info');
+    const hnAiGoldExtractor = require('./engine/hnAiGoldExtractor');
+    const enriched = await hnAiGoldExtractor.enhanceAllJobs(jobs, 4, (msg) => orchestrator.log(msg, 'info'));
+    hnAiGoldExtractor.syncFiles(enriched);
+    orchestrator.log(`✓ [AI Gold Extractor] Successfully refined ${enriched.length} roles with AI intelligence.`, 'success');
+    broadcastEvent('hn_refreshed', { count: enriched.length });
+    res.json({ success: true, count: enriched.length, jobs: enriched });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.get('/api/ats/outreach', (req, res) => {
@@ -1113,7 +1344,7 @@ async function runBackgroundAtsEvaluator() {
     const atsData = orchestrator.companyAtsEngine.loadAtsJobs();
     const jobs = atsData.jobs || [];
     for (const job of jobs.slice(0, 50)) {
-      if (!triAiEvaluator.cache[job.jobId]) {
+      if (!triAiEvaluator.getCachedEvaluation(job.jobId)) {
         await triAiEvaluator.evaluateJob(job);
         await new Promise(r => setTimeout(r, 1000));
       }

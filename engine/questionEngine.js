@@ -233,7 +233,7 @@ class QuestionEngine {
       return { answer: this.matchOption(cc, options) || cc, confidence: 0.95, reasoning: 'Phone country code' };
     }
     if (/headline/i.test(cleanPrompt)) {
-      return { answer: this.profile.personal?.headline || 'AI Engineer | Generative AI & LLMs', confidence: 0.95, reasoning: 'Headline' };
+      return { answer: this.profile.personal?.headline || 'Forward-Deployed AI Engineer | Production RAG, Evaluation & Full-Stack AI Systems', confidence: 0.95, reasoning: 'Headline' };
     }
     if (/cover letter|why.*interested|note.*hiring|message.*recruiter/i.test(cleanPrompt)) {
       const evaluation = eligibilityEngine.evaluateEligibility(jobInfo);
@@ -249,18 +249,19 @@ class QuestionEngine {
     }
     if (/summary/i.test(cleanPrompt)) {
       return {
-        answer: "Performance-driven Computer Science graduate specializing in AI/ML and Generative AI systems. Experienced in designing RAG architectures, benchmarking LLMs, fine-tuning models, and deploying FastAPI microservices.",
+        answer: "Forward-Deployed AI Engineer and BS Computer Science student with ~2 years of experience shipping production RAG pipelines, adversarial prompt-injection defenses, and full-stack TypeScript/Python AI platforms using PyTorch, LangGraph, Qdrant, FastAPI, Next.js, and Docker.",
         confidence: 0.9,
         reasoning: 'Professional summary'
       };
     }
-    if (/github/i.test(cleanPrompt)) {
+    const isShortLinkPrompt = cleanPrompt.length < 70 && !/tell us|describe|explain|what did|relevant piece|project/i.test(cleanPrompt);
+    if (isShortLinkPrompt && /github/i.test(cleanPrompt)) {
       return { answer: this.profile.personal?.links?.github || '', confidence: 0.95, reasoning: 'GitHub URL' };
     }
-    if (/linkedin/i.test(cleanPrompt)) {
+    if (isShortLinkPrompt && /linkedin/i.test(cleanPrompt)) {
       return { answer: this.profile.personal?.links?.linkedin || '', confidence: 0.95, reasoning: 'LinkedIn URL' };
     }
-    if (/website|portfolio|blog/i.test(cleanPrompt)) {
+    if (isShortLinkPrompt && /website|portfolio|blog/i.test(cleanPrompt)) {
       return { answer: this.profile.personal?.links?.portfolio || '', confidence: 0.95, reasoning: 'Portfolio URL' };
     }
     if (/phone|mobile/i.test(cleanPrompt)) {
@@ -282,10 +283,25 @@ class QuestionEngine {
       return { answer: this.matchOption('Yes', options), confidence: 0.95, reasoning: 'Affirmative Yes to prevent cancellation -> Yes' };
     }
 
+    if (/are you an? (llm|ai|bot|robot)/i.test(cleanPrompt)) {
+      return { answer: 'No', confidence: 0.98, reasoning: 'Human candidate check -> No' };
+    }
+    if (/offer or decision deadline|competing offer/i.test(cleanPrompt)) {
+      return { answer: 'None at this time', confidence: 0.9, reasoning: 'No competing offer deadline' };
+    }
+
+    if (/tell us about|relevant piece of work|proud of|describe a project|what did you personally/i.test(cleanPrompt)) {
+      return {
+        answer: "Built an AI-powered job & ATS automation platform using Node.js, Playwright, and LLM orchestration (Groq/OpenAI) featuring deterministic form mapping, semantic accessibility-tree resolution, and automated tailored CV synthesis.",
+        confidence: 0.75,
+        reasoning: 'Project highlight fallback (lets Groq refine if available)'
+      };
+    }
+
     const isNumericPrompt = inputType === 'number' || /how many|number of|months|years|ctc|salary|amount|rate|inr|lpa/i.test(cleanPrompt);
     return {
       answer: isNumericPrompt ? 3 : 'Yes',
-      confidence: 0.8,
+      confidence: 0.3,
       reasoning: isNumericPrompt ? 'Numeric prompt fallback -> 3' : 'Generic affirmative fallback answer -> Yes'
     };
   }
@@ -365,7 +381,7 @@ class QuestionEngine {
       }
     } catch (_) {}
 
-    return `Hi ${company} team,\n\nI'm ${name}, an engineer specialized in ${keySkills}. I noticed your opening for ${title} and love what you're building.${projectMention} I've designed and deployed robust AI workflows in production and would love to bring that momentum to ${company}.\n\nLooking forward to speaking with the team!`;
+    return `Hi ${company} team,\n\nI'm ${name}, a Forward-Deployed AI Engineer specialized in ${keySkills}. I noticed your opening for ${title} and love what you're building.${projectMention} I've built and shipped end-to-end RAG, evaluation, and full-stack AI deployments in production and would love to bring that momentum to ${company}.\n\nLooking forward to speaking with the team!`;
   }
 }
 

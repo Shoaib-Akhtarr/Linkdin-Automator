@@ -3,6 +3,7 @@ const fs = require('fs');
 const questionEngine = require('../questionEngine');
 const pdfRenderer = require('../pdfRenderer');
 const eligibilityEngine = require('../eligibilityEngine');
+const autoLoginEngine = require('../autoLoginEngine');
 
 class WellfoundEngine {
   constructor(browserBridge) {
@@ -65,20 +66,25 @@ class WellfoundEngine {
   /**
    * Search for jobs on Wellfound matching keywords (pure JSON extraction, zero stale DOM handles)
    */
-  async searchJobs(page, keyword, settings, logCallback = () => {}) {
+  async searchJobs(page, keyword, settings, logCallback = () => {}, pageNum = 1) {
     const roleSlug = this.getRoleSlug(keyword);
+    const pageSuffix = pageNum > 1 ? `?page=${pageNum}` : '';
 
-    logCallback(`🚀 Wellfound: Navigating to startup roles for "${keyword}" (/role/r/${roleSlug})...`);
-    const primaryUrl = `https://wellfound.com/role/r/${roleSlug}`;
+    logCallback(`🚀 Wellfound: Navigating to startup roles for "${keyword}" (/role/r/${roleSlug}${pageSuffix})...`);
+    const primaryUrl = `https://wellfound.com/role/r/${roleSlug}${pageSuffix}`;
 
     try {
       await page.goto(primaryUrl, { waitUntil: 'domcontentloaded', timeout: 35000 });
       await this.bridge.humanDelay(2000, 3500);
 
-      // Scroll down progressively to trigger infinite scroll and lazy loading
-      for (let s = 0; s < 3; s++) {
-        await page.evaluate(() => window.scrollBy(0, 1000));
-        await this.bridge.humanDelay(800, 1500);
+      // Scroll down progressively (up to 8 passes, stopping early if no new jobs load) to go past top 25
+      let prevCount = 0;
+      for (let s = 0; s < 8; s++) {
+        await page.evaluate(() => window.scrollBy(0, 1400));
+        await this.bridge.humanDelay(800, 1400);
+        const curCount = await page.evaluate(() => document.querySelectorAll('a[href*="/jobs/"]').length).catch(() => 0);
+        if (s >= 3 && curCount <= prevCount) break;
+        prevCount = curCount;
       }
 
       // Extract listings natively within page context
@@ -141,7 +147,7 @@ class WellfoundEngine {
             url: fullUrl
           });
 
-          if (results.length >= 25) break;
+          if (results.length >= 100) break;
         }
 
         return results;
@@ -177,7 +183,7 @@ class WellfoundEngine {
               location: 'Remote',
               url: fullUrl
             });
-            if (results.length >= 25) break;
+            if (results.length >= 100) break;
           }
           return results;
         });
@@ -185,15 +191,38 @@ class WellfoundEngine {
 
       logCallback(`✓ Found ${listings.length} startup listings on Wellfound.`);
 
-      return listings.map(item => ({
+      const formatted = listings.map(item => ({
         jobId: `wf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         platform: 'wellfound',
         title: item.title,
         company: item.company,
-        location: item.location,
+        location: item.location || 'Remote',
+        workplaceType: 'remote',
         url: item.url,
+        applyUrl: item.url,
+        source: 'Wellfound (AngelList)',
         description: `${item.title} role at ${item.company}. Fast-paced high-growth startup environment.`
       }));
+
+      // Cache to data/wellfound_discovered_jobs.json so portal Tab 1 displays them
+      try {
+        const wfCachePath = path.join(__dirname, '..', '..', 'data', 'wellfound_discovered_jobs.json');
+        let existing = { lastScanTime: new Date().toISOString(), total: 0, jobs: [] };
+        if (fs.existsSync(wfCachePath)) {
+          try { existing = JSON.parse(fs.readFileSync(wfCachePath, 'utf8')); } catch (_) {}
+        }
+        const seen = new Set((existing.jobs || []).map(j => j.url));
+        const merged = [...(existing.jobs || [])];
+        for (const fj of formatted) {
+          if (!seen.has(fj.url)) {
+            merged.push(fj);
+            seen.add(fj.url);
+          }
+        }
+        fs.writeFileSync(wfCachePath, JSON.stringify({ lastScanTime: new Date().toISOString(), total: merged.length, jobs: merged }, null, 2), 'utf8');
+      } catch (_) {}
+
+      return formatted;
 
     } catch (err) {
       logCallback(`⚠️ Wellfound search error: ${err.message}`);
@@ -212,8 +241,45 @@ class WellfoundEngine {
     try {
       // 1. Navigate directly to job details page for a fresh, clean execution context
       if (job.url && !page.url().includes(job.url)) {
-        await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        const navRes = await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(err => ({ status: () => 500, error: err }));
+        if (navRes && typeof navRes.status === 'function') {
+          const code = navRes.status();
+          if (code === 404 || code === 410) {
+            update(`⚠️ Wellfound portal returned HTTP ${code} (job removed by company).`);
+            return { status: 'skipped', code: 'CODE_PORTAL_404', message: `Wellfound listing expired or pulled (HTTP ${code})` };
+          }
+        }
         await this.bridge.humanDelay(2000, 3000);
+      }
+
+      // Check if page redirected to Wellfound login/signup or presents a login gate
+      const isLoginGate = page.url().includes('/login') || page.url().includes('/join') ||
+        (await page.$('input[type="password"], a[href*="/login"]:has-text("Log in")').catch(() => null)) !== null &&
+        !(await page.$('button[aria-label*="Profile"], [data-test="HeaderUserDropdown"]').catch(() => null));
+
+      if (isLoginGate && !options._interactiveLoginAttempted) {
+        options._interactiveLoginAttempted = true;
+        update('🔐 [Wellfound] Login required before applying. Opening real Chrome window...');
+        const loginRes = await autoLoginEngine.promptInteractiveLogin({
+          platform: 'wellfound',
+          url: 'https://wellfound.com/login',
+          job,
+          message: `Wellfound login required to apply for "${job.title}" at "${job.company}". Please sign in in the opened Chrome window.`,
+          targetPage: page
+        });
+        if (loginRes && loginRes.status === 'logged_in' && job.url) {
+          await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+          await this.bridge.humanDelay(2000, 3000);
+        } else {
+          return { status: 'skipped', message: 'Wellfound login skipped or incomplete.' };
+        }
+      }
+
+      // Check if page title or DOM indicates 404 / closed role
+      const pageTitle = await page.title().catch(() => '');
+      if (pageTitle.includes('404') || pageTitle.includes('Not Found') || pageTitle.includes('Page Unavailable')) {
+        update(`⚠️ Wellfound job is closed or not found (Title: "${pageTitle}").`);
+        return { status: 'skipped', code: 'CODE_PORTAL_404', message: 'Wellfound listing expired or removed.' };
       }
 
       // Check if already applied on page (inspect main content area only, never top nav)
@@ -240,6 +306,13 @@ class WellfoundEngine {
         }
       } catch (_) {}
 
+      // 2b. Pre-flight Eligibility & Seniority/Domain check BEFORE generating CV or applying
+      const eligibility = eligibilityEngine.evaluateEligibility(job, options.settings || {});
+      if (!eligibility.eligible) {
+        update(`🛡️ [Wellfound] Skipped ineligible role "${job.title}" at "${job.company}" (${eligibility.reason})`);
+        return { status: 'skipped', message: `Ineligible: ${eligibility.reason}` };
+      }
+
       // 3. Synthesize tailored ATS CV & pitch note with real job details
       let tailoredCV = null;
       try {
@@ -255,17 +328,31 @@ class WellfoundEngine {
       job.pitchNote = pitchNote;
       update(`✍️ Synthesized tailored founder pitch note (${pitchNote.split('\n')[0]}...)`);
 
-      // 4. Locate Apply Button on the fresh page
-      const applyBtn = await page.$(
+      // 4. Locate Apply Button on the fresh page (Tier 1 to 3)
+      let applyBtn = await page.$(
         'button:has-text("Apply now"), button:has-text("Apply"), button:has-text("Quick Apply"), a:has-text("Apply"), [data-test*="ApplyButton"], [data-test="JobDetailApplyButton"]'
       );
 
+      // TIER 3 Fallback: Accessibility (a11y) Tree lookup if DOM button is hidden/styled div
       if (!applyBtn) {
-        return { status: 'skipped', message: 'No direct Apply button found on Wellfound listing page.' };
+        try {
+          const semanticResolver = require('../semanticResolver');
+          applyBtn = await semanticResolver.resolveApplyButton(page);
+          if (applyBtn) update('🌲 [Tier 3] Resolved Wellfound Apply trigger via Accessibility Tree!');
+        } catch (_) {}
       }
 
-      await applyBtn.click({ force: true }).catch(() => {});
-      await this.bridge.humanDelay(2000, 3000);
+      if (!applyBtn) {
+        // TIER 2 Check: Is the application modal or note textarea already open on page?
+        const alreadyOpen = (await page.$('textarea[name*="note"], textarea[placeholder*="pitch"], textarea').catch(() => null)) !== null;
+        if (!alreadyOpen) {
+          update('ℹ️ No active Apply button on Wellfound job (role closed or external link only).');
+          return { status: 'skipped', message: 'No direct Apply button found on Wellfound listing page.' };
+        }
+      } else {
+        await applyBtn.click({ force: true }).catch(() => {});
+        await this.bridge.humanDelay(2000, 3000);
+      }
 
       // 5. Fill Application Modal / Pitch Note
       const noteTextarea = await page.$(
@@ -438,12 +525,25 @@ class WellfoundEngine {
     for (let i = 0; i < 5; i++) {
       await this.bridge.humanDelay(800, 1200);
 
-      // Check for inline validation errors
-      const errorEl = await page.$(
-        '[data-test*="error"], .error, span[class*="error"], [aria-invalid="true"], div[class*="errorMessage"], div[class*="error_"], p:has-text("required")'
-      );
-      if (errorEl && await errorEl.isVisible().catch(() => false)) {
-        const errorText = (await errorEl.innerText().catch(() => '')).trim();
+      // Check for real inline validation errors STRICTLY inside the application modal
+      const errorText = await page.evaluate(() => {
+        const modal = document.querySelector('[data-test="JobApplicationModal"], [role="dialog"], div[class*="modal_"]');
+        if (!modal) return '';
+        const els = modal.querySelectorAll(
+          '[data-test*="FieldError"], [role="alert"], [aria-invalid="true"], div[class*="errorMessage"], span[class*="errorMessage"], p[class*="error"]'
+        );
+        for (const el of els) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const txt = (el.innerText || '').trim();
+          if (!txt || txt.length > 200) continue;
+          if (/\b(required|invalid|please enter|please select|must be|cannot be blank|missing|error)\b/i.test(txt)) {
+            return txt;
+          }
+        }
+        return '';
+      }).catch(() => '');
+      if (errorText) {
         update(`❌ [Wellfound Verification Step 1 FAILED] Form error present: "${errorText}". Application NOT submitted.`);
         return { verified: false, status: 'failed', message: `Validation error: ${errorText}` };
       }

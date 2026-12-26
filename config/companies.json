@@ -472,14 +472,6 @@
     "enabled": true
   },
   {
-    "name": "Oso",
-    "slug": "oso",
-    "ats": "greenhouse",
-    "category": "Starter / Authorization Framework",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
     "name": "Plain",
     "slug": "plain",
     "ats": "ashby",
@@ -492,38 +484,6 @@
     "slug": "loft",
     "ats": "ashby",
     "category": "Starter / Kubernetes Dev",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
-    "name": "Lightdash",
-    "slug": "lightdash",
-    "ats": "greenhouse",
-    "category": "Starter / Open Source BI",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
-    "name": "Metabase",
-    "slug": "metabase",
-    "ats": "greenhouse",
-    "category": "Starter / Open Source Analytics",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
-    "name": "Redpanda Data",
-    "slug": "redpanda-data",
-    "ats": "greenhouse",
-    "category": "Starter / Kafka Alternative",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
-    "name": "Alloy Automation",
-    "slug": "alloy-automation",
-    "ats": "greenhouse",
-    "category": "Starter / iPaaS",
     "tier": "starter",
     "enabled": true
   },
@@ -548,22 +508,6 @@
     "slug": "eraser",
     "ats": "ashby",
     "category": "Starter / Diagramming AI",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
-    "name": "Comet ML",
-    "slug": "comet-ml",
-    "ats": "greenhouse",
-    "category": "Starter / ML Tracking",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
-    "name": "Baseten",
-    "slug": "baseten",
-    "ats": "greenhouse",
-    "category": "Starter / ML Inference",
     "tier": "starter",
     "enabled": true
   },
@@ -620,14 +564,6 @@
     "slug": "dify",
     "ats": "ashby",
     "category": "Starter / LLM App Builder",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
-    "name": "Fireworks AI",
-    "slug": "fireworks-ai",
-    "ats": "greenhouse",
-    "category": "Starter / Fast LLM Inference",
     "tier": "starter",
     "enabled": true
   },
@@ -776,14 +712,6 @@
     "enabled": true
   },
   {
-    "name": "Strapi",
-    "slug": "strapi",
-    "ats": "greenhouse",
-    "category": "Starter / Open Source CMS",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
     "name": "Builder.io",
     "slug": "builderio",
     "ats": "ashby",
@@ -824,14 +752,6 @@
     "enabled": true
   },
   {
-    "name": "Zilliz",
-    "slug": "zilliz",
-    "ats": "greenhouse",
-    "category": "Starter / Vector Database",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
     "name": "Mintbase",
     "slug": "mintbase",
     "ats": "ashby",
@@ -852,22 +772,6 @@
     "slug": "hashnode",
     "ats": "ashby",
     "category": "Starter / Dev Blogging",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
-    "name": "Gitpod",
-    "slug": "gitpod",
-    "ats": "greenhouse",
-    "category": "Starter / Cloud Dev Environment",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
-    "name": "Coder",
-    "slug": "coder",
-    "ats": "greenhouse",
-    "category": "Starter / Remote Dev Workspaces",
     "tier": "starter",
     "enabled": true
   },
@@ -988,14 +892,6 @@
     "slug": "apitally",
     "ats": "ashby",
     "category": "Starter / API Analytics",
-    "tier": "starter",
-    "enabled": true
-  },
-  {
-    "name": "Groundcover",
-    "slug": "groundcover",
-    "ats": "greenhouse",
-    "category": "Starter / Cloud-native Monitoring",
     "tier": "starter",
     "enabled": true
   },
@@ -1144,5 +1040,1958 @@
     "tier": "starter",
     "enabled": true,
     "discoveredAt": "2026-11-20T13:19:41.722495+00:00"
+  },
+  {
+    "name": "Enveritas (YC)",
+    "slug": "enveritas",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/enveritas",
+    "enabled": true
+  },
+  {
+    "name": "Northbeam",
+    "slug": "northbeam",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/northbeam",
+    "enabled": true
+  },
+  {
+    "name": "Sporty Group",
+    "slug": "sportygroup",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/sportygroup",
+    "enabled": true
+  },
+  {
+    "name": "YipitData",
+    "slug": "yipitdata",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/yipitdata",
+    "enabled": true
+  },
+  {
+    "name": "Cockroach Labs",
+    "slug": "cockroachlabs",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/cockroachlabs",
+    "enabled": true
+  },
+  {
+    "name": "Yugabyte",
+    "slug": "yugabyte",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/yugabyte",
+    "enabled": true
+  },
+  {
+    "name": "Starburst",
+    "slug": "starburst",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/starburst",
+    "enabled": true
+  },
+  {
+    "name": "Snorkel AI",
+    "slug": "snorkelai",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/snorkelai",
+    "enabled": true
+  },
+  {
+    "name": "LaunchDarkly",
+    "slug": "launchdarkly",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/launchdarkly",
+    "enabled": true
+  },
+  {
+    "name": "Wikimedia",
+    "slug": "wikimedia",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/wikimedia",
+    "enabled": true
+  },
+  {
+    "name": "CircleCI",
+    "slug": "circleci",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/circleci",
+    "enabled": true
+  },
+  {
+    "name": "Canonical",
+    "slug": "canonical",
+    "ats": "greenhouse",
+    "careersUrl": "https://boards.greenhouse.io/canonical",
+    "enabled": true
+  },
+  {
+    "name": "Middesk",
+    "slug": "middesk",
+    "ats": "ashby",
+    "category": "Discovered / HN Startup",
+    "tier": "starter",
+    "enabled": true,
+    "discoveredAt": "2026-12-19T08:45:48.079374+00:00"
+  },
+  {
+    "name": "Artificial Analysis",
+    "slug": "artificialanalysis",
+    "ats": "ashby",
+    "category": "Discovered / HN Startup",
+    "tier": "starter",
+    "enabled": true,
+    "discoveredAt": "2026-12-19T08:45:48.079374+00:00"
+  },
+  {
+    "name": "Navi AI",
+    "slug": "navi",
+    "ats": "ashby",
+    "category": "Discovered / HN Startup",
+    "tier": "starter",
+    "enabled": true,
+    "discoveredAt": "2026-12-19T08:45:48.079374+00:00"
+  },
+  {
+    "name": "Mastra YC'25",
+    "slug": "mastra",
+    "ats": "ashby",
+    "category": "Discovered / HN Startup",
+    "tier": "starter",
+    "enabled": true,
+    "discoveredAt": "2026-12-19T09:05:41.619704+00:00"
+  },
+  {
+    "name": "Prior Labs",
+    "slug": "prior-labs",
+    "ats": "ashby",
+    "category": "Discovered / HN Startup",
+    "tier": "starter",
+    "enabled": true,
+    "discoveredAt": "2026-12-19T09:05:41.619704+00:00"
+  },
+  {
+    "name": "Harvey",
+    "slug": "harvey",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Sierra",
+    "slug": "sierra",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Cognition",
+    "slug": "cognition",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Ramp",
+    "slug": "ramp",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Fivetran",
+    "slug": "fivetran",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Perplexity",
+    "slug": "perplexity",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Mozilla",
+    "slug": "mozilla",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Baseten",
+    "slug": "baseten",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Zip",
+    "slug": "zip",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Cerebras",
+    "slug": "cerebras",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Fireworks AI",
+    "slug": "fireworks",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "LangChain",
+    "slug": "langchain",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Temporal",
+    "slug": "temporal",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Tailscale",
+    "slug": "tailscale",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Chainguard",
+    "slug": "chainguard",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Decagon",
+    "slug": "decagon",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Modal",
+    "slug": "modal",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Exa",
+    "slug": "exa",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Writer",
+    "slug": "writer",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Suno",
+    "slug": "suno",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Hex",
+    "slug": "hex",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Vanta",
+    "slug": "vanta",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "WorkOS",
+    "slug": "workos",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "OpenRouter",
+    "slug": "openrouter",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Granola",
+    "slug": "granola",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Attio",
+    "slug": "attio",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Cartesia",
+    "slug": "cartesia",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Anyscale",
+    "slug": "anyscale",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "E2B",
+    "slug": "e2b",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Warp",
+    "slug": "warp",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Algolia",
+    "slug": "algolia",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "RunPod",
+    "slug": "runpod",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Bland AI",
+    "slug": "bland",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Synthesia",
+    "slug": "synthesia",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Firecrawl",
+    "slug": "firecrawl",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Zilliz",
+    "slug": "zilliz",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Pika",
+    "slug": "pika",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Fin",
+    "slug": "fin",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Magic",
+    "slug": "magic",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "LanceDB",
+    "slug": "lancedb",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Pinecone",
+    "slug": "pinecone",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "MotherDuck",
+    "slug": "motherduck",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Nomic",
+    "slug": "nomic",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Stability AI",
+    "slug": "stabilityai",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Vapi",
+    "slug": "vapi",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Unstructured",
+    "slug": "unstructured",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Patronus AI",
+    "slug": "patronus",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Letta",
+    "slug": "letta",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Runway",
+    "slug": "runway",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Poolside",
+    "slug": "poolside",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Depot",
+    "slug": "depot",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Mem0",
+    "slug": "mem0",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Arcade",
+    "slug": "arcade",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Netlify",
+    "slug": "netlify",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Clerk",
+    "slug": "clerk",
+    "ats": "ashby",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Fly.io",
+    "slug": "fly",
+    "ats": "lever",
+    "category": "Verified Active AI / DevTools",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Braze",
+    "slug": "braze",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "CoreWeave",
+    "slug": "coreweave",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Okta",
+    "slug": "okta",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Brex",
+    "slug": "brex",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Crusoe",
+    "slug": "crusoe",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Lambda",
+    "slug": "lambda",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Pigment",
+    "slug": "pigment",
+    "ats": "lever",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Klaviyo",
+    "slug": "klaviyo",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Asana",
+    "slug": "asana",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Twilio",
+    "slug": "twilio",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Mercor",
+    "slug": "mercor",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Gusto",
+    "slug": "gusto",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Lovable",
+    "slug": "lovable",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Carta",
+    "slug": "carta",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Cresta",
+    "slug": "cresta",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Mercury",
+    "slug": "mercury",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Fastly",
+    "slug": "fastly",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "PagerDuty",
+    "slug": "pagerduty",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Mixpanel",
+    "slug": "mixpanel",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Roboflow",
+    "slug": "roboflow",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Constructor",
+    "slug": "constructor",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Whop",
+    "slug": "whop",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Prime Intellect",
+    "slug": "primeintellect",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Encord",
+    "slug": "encord",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Hyperbolic",
+    "slug": "hyperbolic",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Pylon",
+    "slug": "pylon",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Column",
+    "slug": "column",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "incident.io",
+    "slug": "incident",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Coder",
+    "slug": "coder",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Aleph",
+    "slug": "aleph",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Substack",
+    "slug": "substack",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "HeyGen",
+    "slug": "heygen",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Gorgias",
+    "slug": "gorgias",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Webflow",
+    "slug": "webflow",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Krea",
+    "slug": "krea",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Labelbox",
+    "slug": "labelbox",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Customer.io",
+    "slug": "customerio",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Honeycomb",
+    "slug": "honeycomb",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Descript",
+    "slug": "descript",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Secureframe",
+    "slug": "secureframe",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Lattice",
+    "slug": "lattice",
+    "ats": "greenhouse",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "LogRocket",
+    "slug": "logrocket",
+    "ats": "lever",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Drata",
+    "slug": "drata",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Evervault",
+    "slug": "evervault",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Scalar",
+    "slug": "scalar",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Finch",
+    "slug": "finch",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Sequence",
+    "slug": "sequence",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Ideogram",
+    "slug": "ideogram",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Polar",
+    "slug": "polar",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Forethought",
+    "slug": "forethought",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Paragon",
+    "slug": "paragon",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Hightouch",
+    "slug": "hightouch",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Close",
+    "slug": "close",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Autumn",
+    "slug": "autumn",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Mux",
+    "slug": "mux",
+    "ats": "ashby",
+    "category": "Verified Active AI / SaaS Wave 2",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Relativity Space",
+    "slug": "relativity",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Waymo",
+    "slug": "waymo",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Samsara",
+    "slug": "samsara",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Roblox",
+    "slug": "roblox",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Rubrik",
+    "slug": "rubrik",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Flexport",
+    "slug": "flexport",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Robinhood",
+    "slug": "robinhood",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Adyen",
+    "slug": "adyen",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Reddit",
+    "slug": "reddit",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Intercom",
+    "slug": "intercom",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Astranis",
+    "slug": "astranis",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Pinterest",
+    "slug": "pinterest",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Etched",
+    "slug": "etched",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Epic Games",
+    "slug": "epicgames",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Nuro",
+    "slug": "nuro",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Oura",
+    "slug": "oura",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Dropbox",
+    "slug": "dropbox",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "ZoomInfo",
+    "slug": "zoominfo",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Waabi",
+    "slug": "waabi",
+    "ats": "lever",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Faire",
+    "slug": "faire",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Instacart",
+    "slug": "instacart",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Monzo",
+    "slug": "monzo",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Duolingo",
+    "slug": "duolingo",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "CodeRabbit",
+    "slug": "coderabbit",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "MatX",
+    "slug": "matx",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Peloton",
+    "slug": "peloton",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Twitch",
+    "slug": "twitch",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Epirus",
+    "slug": "epirus",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Similarweb",
+    "slug": "similarweb",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Bandwidth",
+    "slug": "bandwidth",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "New Relic",
+    "slug": "newrelic",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Abridge",
+    "slug": "abridge",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Attentive",
+    "slug": "attentive",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "AngelList",
+    "slug": "angellist",
+    "ats": "lever",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Dust",
+    "slug": "dust",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Squarespace",
+    "slug": "squarespace",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Discord",
+    "slug": "discord",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Sumo Logic",
+    "slug": "sumologic",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Omni",
+    "slug": "omni",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Bitwarden",
+    "slug": "bitwarden",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Causal",
+    "slug": "causal",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Hootsuite",
+    "slug": "hootsuite",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Sprout Social",
+    "slug": "sproutsocial",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Salesloft",
+    "slug": "salesloft",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Tavus",
+    "slug": "tavus",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Astronomer",
+    "slug": "astronomer",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Phantom",
+    "slug": "phantom",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Gamma",
+    "slug": "gamma",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Greptile",
+    "slug": "greptile",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Apify",
+    "slug": "apify",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Wise",
+    "slug": "wise",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Buildkite",
+    "slug": "buildkite",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Namespace",
+    "slug": "namespace",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Glitch",
+    "slug": "glitch",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Alchemy",
+    "slug": "alchemy",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Contentstack",
+    "slug": "contentstack",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Turnkey",
+    "slug": "turnkey",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Lightfield",
+    "slug": "lightfield",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Wealthfront",
+    "slug": "wealthfront",
+    "ats": "lever",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Nabla",
+    "slug": "nabla",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Midjourney",
+    "slug": "midjourney",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Hedra",
+    "slug": "hedra",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Anchorage",
+    "slug": "anchorage",
+    "ats": "lever",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Speechmatics",
+    "slug": "speechmatics",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Help Scout",
+    "slug": "helpscout",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "project44",
+    "slug": "project44",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Photoroom",
+    "slug": "photoroom",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Yotpo",
+    "slug": "yotpo",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Atlan",
+    "slug": "atlan",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Helius",
+    "slug": "helius",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Paradigm",
+    "slug": "paradigm",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Corti",
+    "slug": "corti",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Materialize",
+    "slug": "materialize",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Rev",
+    "slug": "rev",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Coalesce",
+    "slug": "coalesce",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Onyx",
+    "slug": "onyx",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "PDL",
+    "slug": "people-data-labs",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Clarify",
+    "slug": "clarify",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Binance",
+    "slug": "binance",
+    "ats": "lever",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Neptune",
+    "slug": "neptune",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "QuickNode",
+    "slug": "quicknode",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Zero",
+    "slug": "zero",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Gather",
+    "slug": "gather",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Playground",
+    "slug": "playground",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Union.ai",
+    "slug": "union",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Lightdash",
+    "slug": "lightdash",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Attention",
+    "slug": "attention",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Calm",
+    "slug": "calm",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Kestra",
+    "slug": "kestra",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Fig",
+    "slug": "fig",
+    "ats": "ashby",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Ramp",
+    "slug": "ramp",
+    "ats": "greenhouse",
+    "category": "Verified Active Wave 3",
+    "tier": "growth",
+    "enabled": true
+  },
+  {
+    "name": "Lavendo",
+    "slug": "lavendo",
+    "ats": "ashby",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Arthur AI",
+    "slug": "arthur",
+    "ats": "ashby",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Arthur AI",
+    "slug": "arthur-ai",
+    "ats": "ashby",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "MeridianLink",
+    "slug": "meridianlink",
+    "ats": "ashby",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Zencastr",
+    "slug": "zencastr",
+    "ats": "ashby",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "TRM Labs",
+    "slug": "trm-labs",
+    "ats": "ashby",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Mimica",
+    "slug": "mimica",
+    "ats": "ashby",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Compound Eye",
+    "slug": "compound-eye",
+    "ats": "ashby",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "StackBlitz",
+    "slug": "stackblitz",
+    "ats": "greenhouse",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "CAIS",
+    "slug": "cais",
+    "ats": "greenhouse",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Arize AI",
+    "slug": "arizeai",
+    "ats": "greenhouse",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Natera",
+    "slug": "natera",
+    "ats": "greenhouse",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Tebra",
+    "slug": "tebra",
+    "ats": "greenhouse",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Newsweek",
+    "slug": "newsweek",
+    "ats": "greenhouse",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Together AI",
+    "slug": "togetherai",
+    "ats": "greenhouse",
+    "category": "Web-Discovered AI",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Ledge",
+    "slug": "ledge",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Conversion",
+    "slug": "conversion",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Sim",
+    "slug": "sim",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Interface",
+    "slug": "interface",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Monk",
+    "slug": "monk",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Stack AI",
+    "slug": "stack-ai",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Gumloop",
+    "slug": "gumloop",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Relay.app",
+    "slug": "relay",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Parloa",
+    "slug": "parloa",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Retell AI",
+    "slug": "retell-ai",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
+  },
+  {
+    "name": "Deepgram",
+    "slug": "deepgram",
+    "ats": "ashby",
+    "category": "AI Startup Wave 4",
+    "tier": "starter",
+    "enabled": true
   }
 ]

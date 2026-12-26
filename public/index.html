@@ -518,7 +518,10 @@
 
             <div class="flex items-center justify-between text-[11px] text-text-secondary pt-0.5">
               <span id="atsListCount">Showing 0 roles</span>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-1.5">
+                <button id="btnAutoApplyTop" onclick="autoApplyTopMatches()" class="neu-btn px-2.5 py-0.5 rounded-full-neu text-[10px] font-bold neu-accent text-white hover:opacity-95 flex items-center gap-1 shadow-sm transition" title="Autonomously apply to all jobs with AI fit >= 7.0/10">
+                  <span>⚡ Auto-Apply Top Fits</span>
+                </button>
                 <button id="btnToggleAppliedView" class="neu-btn px-2 py-0.5 rounded-full-neu text-[10px] font-medium neu-raised-sm text-text-secondary hover:text-accent" title="Toggle previously applied jobs">Show Applied</button>
                 <span id="atsJobTotalBadge" class="font-mono neu-pressed px-2 py-0.5 rounded-full-neu text-[10px] font-bold text-accent">0 Cached</span>
               </div>
@@ -983,8 +986,8 @@
               <div>
                 <label for="setApplyType" class="block text-xs font-semibold text-text-secondary mb-1">Application Type</label>
                 <select id="setApplyType" class="neu-input w-full rounded-sm-neu px-3 py-2 text-xs">
-                  <option value="easy_only">Easy Apply / Direct Only</option>
-                  <option value="all">All Applications</option>
+                  <option value="easy_apply">Easy Apply Only</option>
+                  <option value="all">All Applications (Easy Apply + External ATS)</option>
                 </select>
               </div>
               <div>
@@ -1196,19 +1199,19 @@
           <div id="card-wellfound" class="neu-raised-sm rounded-md-neu p-4 space-y-2.5">
             <div class="flex items-center justify-between">
               <strong class="text-xs text-text-primary">Wellfound</strong>
-              <span class="text-[10px] font-mono font-bold text-text-muted px-2 py-0.5 rounded-full-neu neu-pressed">Standby</span>
+              <span id="badge-vault-wellfound" class="text-[10px] font-mono font-bold text-text-muted px-2 py-0.5 rounded-full-neu neu-pressed">Standby</span>
             </div>
             <p class="text-[11px] text-text-secondary">AngelList startup jobs gateway.</p>
-            <button type="button" onclick="openPlatformLogin('wellfound')" class="neu-btn w-full py-1.5 rounded-sm-neu neu-raised-sm text-xs font-semibold text-accent">Connect</button>
+            <button id="btn-vault-wellfound" type="button" onclick="openPlatformLogin('wellfound')" class="neu-btn w-full py-1.5 rounded-sm-neu neu-raised-sm text-xs font-semibold text-accent">Connect</button>
           </div>
 
           <div id="card-ycombinator" class="neu-raised-sm rounded-md-neu p-4 space-y-2.5">
             <div class="flex items-center justify-between">
               <strong class="text-xs text-text-primary">Y Combinator</strong>
-              <span class="text-[10px] font-mono font-bold text-text-muted px-2 py-0.5 rounded-full-neu neu-pressed">Standby</span>
+              <span id="badge-vault-ycombinator" class="text-[10px] font-mono font-bold text-text-muted px-2 py-0.5 rounded-full-neu neu-pressed">Standby</span>
             </div>
             <p class="text-[11px] text-text-secondary">Work at a Startup application engine.</p>
-            <button type="button" onclick="openPlatformLogin('ycombinator')" class="neu-btn w-full py-1.5 rounded-sm-neu neu-raised-sm text-xs font-semibold text-accent">Connect</button>
+            <button id="btn-vault-ycombinator" type="button" onclick="openPlatformLogin('ycombinator')" class="neu-btn w-full py-1.5 rounded-sm-neu neu-raised-sm text-xs font-semibold text-accent">Connect</button>
           </div>
 
           <div id="card-email" class="neu-raised-sm rounded-md-neu p-4 space-y-2.5">
@@ -1726,8 +1729,84 @@
     </div>
   </div>
 
+  <!-- ========================================================================= -->
+  <!-- CONSUMER LIVE APPLICATION & DEEP-CRAWLER PROGRESS HUD MODAL               -->
+  <!-- ========================================================================= -->
+  <div id="crawlerProgressModal" class="hidden fixed inset-0 z-[350] flex items-center justify-center bg-black/60 backdrop-blur-md p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="hudJobTitle">
+    <div class="modal-box neu-raised rounded-2xl-neu max-w-xl w-full p-6 space-y-5 border border-shadow-dark/40 shadow-2xl relative">
+      <!-- Close button -->
+      <button id="closeCrawlerModalBtn" onclick="closeCrawlerProgressModal()" class="absolute top-4 right-4 neu-btn w-8 h-8 rounded-full-neu neu-raised-sm text-text-secondary hover:text-text-primary text-sm font-bold flex items-center justify-center transition" aria-label="Close modal">&times;</button>
+
+      <!-- Header: Target Company & Job Details -->
+      <div class="flex items-start gap-3.5 border-b border-shadow-dark pb-4">
+        <div class="w-12 h-12 rounded-xl-neu neu-pressed flex items-center justify-center text-accent text-xl font-bold shrink-0">
+          <span id="hudCompanyInitial">⚡</span>
+        </div>
+        <div class="flex-1 min-w-0 pr-6">
+          <div class="flex items-center gap-2">
+            <span id="hudPlatformBadge" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full-neu neu-pressed text-accent uppercase">ATS Crawler</span>
+            <span id="hudScoreBadge" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full-neu neu-pressed text-[#4ade80]">Score: --</span>
+          </div>
+          <h3 id="hudJobTitle" class="text-base font-bold text-text-primary truncate mt-0.5">Role Title</h3>
+          <p id="hudCompanyName" class="text-xs text-text-secondary">Company Name &bull; Autonomous Execution</p>
+        </div>
+      </div>
+
+      <!-- Live Execution Progress Card -->
+      <div id="hudActiveProgressSection" class="space-y-3.5">
+        <div class="flex items-center justify-between text-xs">
+          <span id="hudStatusHeadline" class="font-bold text-accent flex items-center gap-2">
+            <span class="inline-block w-2 h-2 rounded-full bg-accent animate-ping"></span>
+            <span id="hudStatusText">Engaging Autonomous Deep Crawler...</span>
+          </span>
+          <span id="hudProgressPercent" class="font-mono font-bold text-text-primary text-xs">25%</span>
+        </div>
+        
+        <div class="w-full bg-neu-pressed h-2.5 rounded-full overflow-hidden p-0.5 border border-shadow-dark/30">
+          <div id="hudProgressBar" class="h-full bg-gradient-to-r from-accent to-[#4ade80] rounded-full transition-all duration-500 ease-out" style="width: 25%;"></div>
+        </div>
+
+        <!-- 4 Visual Stage Steps -->
+        <div class="grid grid-cols-4 gap-2 pt-1 text-center">
+          <div id="hudStep1" class="p-2 rounded-lg-neu neu-pressed border border-accent/40 space-y-0.5 transition">
+            <div id="hudStep1Icon" class="text-sm">🕷️</div>
+            <div class="text-[10px] font-bold text-text-primary leading-tight">Deep Crawl</div>
+            <div id="hudStep1Desc" class="text-[8px] text-accent font-medium">Scanning</div>
+          </div>
+          <div id="hudStep2" class="p-2 rounded-lg-neu neu-raised-sm opacity-50 space-y-0.5 transition">
+            <div id="hudStep2Icon" class="text-sm">📄</div>
+            <div class="text-[10px] font-bold text-text-primary leading-tight">XYZ CV</div>
+            <div id="hudStep2Desc" class="text-[8px] text-text-muted">Laszlo Bock</div>
+          </div>
+          <div id="hudStep3" class="p-2 rounded-lg-neu neu-raised-sm opacity-50 space-y-0.5 transition">
+            <div id="hudStep3Icon" class="text-sm">🤖</div>
+            <div class="text-[10px] font-bold text-text-primary leading-tight">Autofill</div>
+            <div id="hudStep3Desc" class="text-[8px] text-text-muted">Groq Solve</div>
+          </div>
+          <div id="hudStep4" class="p-2 rounded-lg-neu neu-raised-sm opacity-50 space-y-0.5 transition">
+            <div id="hudStep4Icon" class="text-sm">🛡️</div>
+            <div class="text-[10px] font-bold text-text-primary leading-tight">Verify</div>
+            <div id="hudStep4Desc" class="text-[8px] text-text-muted">2-Step Proof</div>
+          </div>
+        </div>
+
+        <!-- Real-Time Console Feed -->
+        <div class="neu-pressed rounded-xl-neu p-3 space-y-1 font-mono text-[11px] text-text-secondary max-h-32 overflow-y-auto" id="hudTerminalLog">
+          <div class="text-accent flex items-center gap-1.5">
+            <span>&gt;</span> <span id="hudTerminalLatest">Starting CDP browser session on port 9222...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Post-Apply Outcome Container (Success / Outreach / Error) -->
+      <div id="hudOutcomeContainer" class="hidden space-y-4 pt-1">
+        <!-- Injected dynamically in app.js -->
+      </div>
+    </div>
+  </div>
+
   <!-- Client Toast Notification Container -->
-  <div id="clientToastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-3 max-w-md w-full pointer-events-none" role="region" aria-label="Notifications"></div>
+  <div id="clientToastContainer" class="fixed top-4 right-4 z-[400] flex flex-col gap-3 max-w-md w-full pointer-events-none" role="region" aria-label="Notifications"></div>
 
   <!-- Theme & Density Script (Runs before app.js) -->
   <script>

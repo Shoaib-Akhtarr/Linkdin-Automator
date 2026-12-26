@@ -18,6 +18,7 @@ const OttaEngine = require('./platforms/ottaEngine');
 const VcPortfolioEngine = require('./platforms/vcPortfolioEngine');
 const outreachGenerator = require('./outreachGenerator');
 const triAiEvaluator = require('./triAiEvaluator');
+const autoLoginEngine = require('./autoLoginEngine');
 
 class Orchestrator extends EventEmitter {
   constructor() {
@@ -81,6 +82,84 @@ class Orchestrator extends EventEmitter {
       if (this.isStopped || this.state === 'stopped') break;
       await new Promise(r => setTimeout(r, 200));
     }
+  }
+
+  /**
+   * Race an async operation against a timeout that pauses while the user is completing an interactive browser login
+   */
+  raceWithInteractiveLoginTimeout(workPromise, timeoutMs, timeoutMessage) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let elapsed = 0;
+      const tickMs = 1000;
+      const timer = setInterval(() => {
+        if (settled) return;
+        if (!autoLoginEngine.isWaitingForInteractiveLogin()) {
+          elapsed += tickMs;
+        }
+        if (elapsed >= timeoutMs) {
+          settled = true;
+          clearInterval(timer);
+          reject(new Error(timeoutMessage));
+        }
+      }, tickMs);
+
+      Promise.resolve(workPromise).then(
+        val => {
+          if (!settled) {
+            settled = true;
+            clearInterval(timer);
+            resolve(val);
+          }
+        },
+        err => {
+          if (!settled) {
+            settled = true;
+            clearInterval(timer);
+            reject(err);
+          }
+        }
+      );
+    });
+  }
+
+  /**
+   * Shared helper: triggers dashboard message box + real Chrome window login when a platform is not logged in
+   */
+  async ensurePlatformInteractiveLogin(platform, page, loginUrl, verifyFn) {
+    const label = platform.charAt(0).toUpperCase() + platform.slice(1);
+    const res = await autoLoginEngine.promptInteractiveLogin({
+      platform,
+      url: loginUrl,
+      message: `${label} is not logged in. Please sign in using the opened real Chrome window — your credentials & session will be saved automatically.`,
+      targetPage: page
+    });
+
+    if (res && res.status === 'logged_in') {
+      try {
+        if (page && !page.isClosed()) {
+          await page.reload({ waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+        }
+      } catch (_) {}
+      if (typeof verifyFn === 'function') {
+        const verified = await verifyFn().catch(() => true);
+        if (verified) return true;
+        // Cookies were just injected: navigate to loginUrl once to complete SSO handshake
+        try {
+          if (page && !page.isClosed() && loginUrl) {
+            await page.goto(loginUrl, { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+            await new Promise(r => setTimeout(r, 2000));
+            const reVerified = await verifyFn().catch(() => true);
+            if (reVerified) return true;
+          }
+        } catch (_) {}
+        return (res.savedCookies > 0);
+      }
+      return true;
+    }
+
+    if (this.skippedAuthPlatforms) this.skippedAuthPlatforms.add(platform);
+    return false;
   }
 
   
@@ -187,7 +266,7 @@ class Orchestrator extends EventEmitter {
 
       this.log(`📧 Dispatching ${isManualStop ? 'Stop' : 'Session'} Email Report (${appliedCount} jobs applied in this session)...`, 'info');
 
-      await emailNotifier.sendReport({
+      const sent = await emailNotifier.sendReport({
         cycleTime: new Date().toLocaleString(),
         isManualStop,
         sessionStartTime: this.sessionStartTime ? this.sessionStartTime.toLocaleTimeString() : null,
@@ -197,7 +276,11 @@ class Orchestrator extends EventEmitter {
         dailyLimit,
         appliedJobs: [...this.sessionAppliedJobs]
       });
-      this.log('✓ Email report delivered successfully!', 'success');
+      if (sent) {
+        this.log('✓ Email report delivered successfully!', 'success');
+      } else {
+        this.log('⚠️ Email report was not delivered (check SMTP credentials / Gmail App Password in .env).', 'warn');
+      }
     } catch (err) {
       this.log(`❌ Failed to send email report: ${err.message}`, 'error');
     }
@@ -264,6 +347,7 @@ class Orchestrator extends EventEmitter {
       this.log(`🎯 Active Execution Target: ${activePlatform.toUpperCase()} (Daily Limit: ${dailyLimit})`, 'info');
 
       let round = 1;
+      let consecutiveEmptyRounds = 0;
 
       // CONTINUOUS LOOP: Keeps searching and applying until daily target is met or user clicks Stop
       while (!this.isStopped && !this.isLimitReached(totalSessionApplied)) {
@@ -339,7 +423,7 @@ class Orchestrator extends EventEmitter {
         if (!this.isStopped && (activePlatform === 'all' || activePlatform === 'wellfound')) {
           if (!this.isLimitReached(totalSessionApplied)) {
             try {
-              const count = await this.runWellfoundLoop(page, totalSessionApplied);
+              const count = await this.runWellfoundLoop(page, totalSessionApplied, round);
               roundAppliedCount += count;
               totalSessionApplied += count;
             } catch (wfErr) {
@@ -383,6 +467,17 @@ class Orchestrator extends EventEmitter {
           break;
         }
 
+        if (roundAppliedCount === 0) {
+          consecutiveEmptyRounds++;
+        } else {
+          consecutiveEmptyRounds = 0;
+        }
+
+        if (consecutiveEmptyRounds >= 2) {
+          this.log(`ℹ️ No new unapplied roles found across ${consecutiveEmptyRounds} consecutive rounds (Today's total: ${stats.todayApplied}/${dailyLimit}). Stopping cleanly instead of looping endlessly.`, 'info');
+          break;
+        }
+
         // If not at daily limit, rest briefly and start next round to sweep fresh listings
         round++;
         const restSeconds = roundAppliedCount > 0 ? 90 : 180; // 1.5 - 3 min rest
@@ -420,6 +515,10 @@ class Orchestrator extends EventEmitter {
     const minScore = this.settings.directCompanyAts?.minimumMatchScore || 70;
 
     const queuedJobs = (atsData.jobs || []).filter(j => {
+      if (!j.status) {
+        if (typeof j.score === 'number' && j.score < minScore) return false;
+        return true;
+      }
       if (j.status === 'auto_queued_for_apply' || j.status === 'approved_queued_for_apply') return true;
       if (isAutoApply && (j.status === 'PENDING_APPROVAL' || j.status === 'alerted_pending_approval')) {
         if (typeof j.score === 'number' && j.score < minScore) return false;
@@ -452,6 +551,10 @@ class Orchestrator extends EventEmitter {
         if (priorApp && (priorApp.status === 'applied' || priorApp.status === 'previously_applied')) {
           job.status = 'applied';
           this.companyAtsEngine.saveAtsJobs(atsData);
+          continue;
+        }
+        if (tracker.hasAppliedCompanyToday(job.company)) {
+          this.log(`🛡️ Golden Rule: Already applied to "${job.company}" today. Skipping.`, 'info');
           continue;
         }
 
@@ -489,11 +592,14 @@ class Orchestrator extends EventEmitter {
           page = await browserBridge.getPage();
         }
 
+        const jobClone = { ...job };
         const result = await this.companyAtsEngine.approveAndApply(job.jobId, page, {
+          job: jobClone,
           mode: 'autonomous',
           settings: this.settings,
           onStatusUpdate: msg => this.log(msg)
         });
+        if (jobClone.tailoredCV) job.tailoredCV = jobClone.tailoredCV;
 
         if (result && result.status === 'applied') {
           const entry = tracker.record({
@@ -511,7 +617,7 @@ class Orchestrator extends EventEmitter {
             this.log(`✉️ [Step 2 Follow-Up] 1-Click Decision Maker search: ${outreach.links.findOnLinkedIn}`, 'info');
           } catch (_) {}
         } else if (result && (result.status === 'canceled' || result.clientMessage)) {
-          const clientMsg = result.clientMessage || `Sir, this is the problem we are facing: ${result.message || 'ATS obstacle encountered'}. So we are canceling the job apply, you please see another one.`;
+          const clientMsg = result.clientMessage || `Platform Notice: ${result.message || 'ATS obstacle encountered'}. Outreach note generated.`;
           tracker.record({ ...job, status: 'canceled', notes: clientMsg });
           this.log(clientMsg, 'warn');
           this.emit('client_message', { message: clientMsg, job });
@@ -570,6 +676,10 @@ class Orchestrator extends EventEmitter {
         // History checkpoint & Pre-flight audit
         const preFlight = tracker.evaluatePreFlightClass(job);
         if (preFlight.action === 'SKIP') {
+          if (preFlight.class === 'COMPANY_DAILY_CAP') {
+            this.log(`🛡️ Golden Rule: Already applied to "${job.company}" today. Skipping.`, 'info');
+            continue;
+          }
           if (preFlight.class === 'DONE') {
             alreadyAppliedCount++;
             continue;
@@ -612,15 +722,16 @@ class Orchestrator extends EventEmitter {
           page = await browserBridge.getPage();
         }
 
-        const result = await Promise.race([
+        const result = await this.raceWithInteractiveLoginTimeout(
           this.remoteBoardsEngine.applyJob(page, job, {
             mode: this.settings.execution?.externalMode || this.settings.execution?.mode || 'autonomous',
             settings: this.settings,
             onStatusUpdate: msg => this.log(msg),
             orchestrator: this
           }),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('Remote ATS operation timed out (65s limit)')), 65000))
-        ]).catch(err => ({ status: 'failed', message: err.message }));
+          65000,
+          'Remote ATS operation timed out (65s limit)'
+        ).catch(err => ({ status: 'failed', message: err.message }));
 
         if (result && result.status === 'needs_review') {
           this.state = 'awaiting_review';
@@ -655,7 +766,7 @@ class Orchestrator extends EventEmitter {
           tracker.record({ ...job, status: 'previously_applied', notes: result.message || 'Already applied' });
           this.log(`🛡️ Already applied to "${job.title}" at "${job.company}".`, 'info');
         } else if (result && (result.status === 'canceled' || result.clientMessage)) {
-          const clientMsg = result.clientMessage || `Sir, this is the problem we are facing: ${result.message || 'ATS obstacle encountered'}. So we are canceling the job apply, you please see another one.`;
+          const clientMsg = result.clientMessage || `Platform Notice: ${result.message || 'ATS obstacle encountered'}. Outreach note generated.`;
           tracker.record({ ...job, status: 'canceled', notes: clientMsg });
           this.log(clientMsg, 'warn');
           this.emit('client_message', { message: clientMsg, job });
@@ -691,7 +802,7 @@ class Orchestrator extends EventEmitter {
   /**
    * Wellfound Startup Loop (AngelList)
    */
-  async runWellfoundLoop(page, currentBatch) {
+  async runWellfoundLoop(page, currentBatch, round = 1) {
     let appliedCount = 0;
     const dailyLimit = this.settings.execution?.dailyApplicationLimit || 100;
     const maxPerCat = parseInt(process.env.MAX_PER_CATEGORY || this.settings.execution?.maxPerCategory || '0', 10);
@@ -703,31 +814,22 @@ class Orchestrator extends EventEmitter {
     }
     let isLogged = await this.wellfoundEngine.isLoggedIn(page);
     if (!isLogged) {
-      const isAutonomous = this.settings.execution?.mode === 'autonomous';
-      if (isAutonomous) {
-        this.log('ℹ️ [Wellfound] No active session found. Skipping in autonomous mode without blocking.', 'info');
-        if (this.skippedAuthPlatforms) this.skippedAuthPlatforms.add('wellfound');
+      this.log('🔐 [Wellfound] Not logged in. Opening real Chrome window for login & saving credentials...', 'warn');
+      isLogged = await this.ensurePlatformInteractiveLogin(
+        'wellfound',
+        page,
+        'https://wellfound.com/login',
+        () => this.wellfoundEngine.isLoggedIn(page)
+      );
+      if (!isLogged) {
+        this.log('ℹ️ Skipping Wellfound for this cycle.', 'info');
         return 0;
-      } else {
-        this.log('⚠️ Wellfound login required. Waiting up to 10s...', 'warn');
-        let waited = 0;
-        while (waited < 10) {
-          await new Promise(r => setTimeout(r, 2000));
-          waited += 2;
-          if (this.state === 'stopped' || this.isStopped) return 0;
-          isLogged = await this.wellfoundEngine.isLoggedIn(page);
-          if (isLogged) break;
-        }
-        if (!isLogged) {
-          this.log('ℹ️ Skipping Wellfound for this cycle.', 'info');
-          if (this.skippedAuthPlatforms) this.skippedAuthPlatforms.add('wellfound');
-          return 0;
-        }
       }
     }
     this.log('✓ Successfully verified Wellfound active session!', 'success');
 
     const seenSlugs = new Set();
+    const seenJobUrls = new Set();
     for (const keyword of keywords) {
       if (this.isLimitReached(currentBatch + appliedCount)) break;
 
@@ -737,10 +839,10 @@ class Orchestrator extends EventEmitter {
       }
       seenSlugs.add(roleSlug);
 
-      this.log(`🔍 [Wellfound] Searching startup roles for: "${keyword}" (/role/r/${roleSlug})...`, 'info');
+      this.log(`🔍 [Wellfound] Searching startup roles for: "${keyword}" (/role/r/${roleSlug}${round > 1 ? `?page=${round}` : ''})...`, 'info');
       let jobs = [];
       try {
-        jobs = await this.wellfoundEngine.searchJobs(page, keyword, this.settings, msg => this.log(msg));
+        jobs = await this.wellfoundEngine.searchJobs(page, keyword, this.settings, msg => this.log(msg), round);
       } catch (e) {
         this.log(`Wellfound search error for "${keyword}": ${e.message}`, 'warn');
         continue;
@@ -761,8 +863,26 @@ class Orchestrator extends EventEmitter {
         if (this.state === 'stopped' || this.isStopped) break;
 
         try {
+          if (job.url) {
+            if (seenJobUrls.has(job.url)) continue;
+            seenJobUrls.add(job.url);
+          }
+
           const priorApp = tracker.findPriorApplication(job);
-          if (priorApp && (priorApp.status === 'applied' || priorApp.status === 'previously_applied')) {
+          if (priorApp) {
+            if (priorApp.status === 'applied' || priorApp.status === 'previously_applied') {
+              continue;
+            }
+            // Respect 24h cooldown on previously skipped/failed Wellfound roles so we don't loop endlessly
+            if (priorApp.status === 'failed' || priorApp.status === 'skipped') {
+              const lastTs = new Date(priorApp.appliedAt || priorApp.timestamp || 0).getTime();
+              if (lastTs && (Date.now() - lastTs) < 24 * 60 * 60 * 1000) {
+                continue;
+              }
+            }
+          }
+          if (tracker.hasAppliedCompanyToday(job.company)) {
+            this.log(`🛡️ Golden Rule: Already applied to "${job.company}" today. Skipping.`, 'info');
             continue;
           }
           unappliedCount++;
@@ -817,7 +937,7 @@ class Orchestrator extends EventEmitter {
             tracker.record({ ...job, status: 'previously_applied', notes: result.message });
             this.log(`🛡️ Already applied to "${job.title}" on Wellfound.`, 'info');
           } else if (result && (result.status === 'canceled' || result.clientMessage)) {
-          const clientMsg = result.clientMessage || `Sir, this is the problem we are facing: ${result.message || 'ATS obstacle encountered'}. So we are canceling the job apply, you please see another one.`;
+          const clientMsg = result.clientMessage || `Platform Notice: ${result.message || 'ATS obstacle encountered'}. Outreach note generated.`;
           tracker.record({ ...job, status: 'canceled', notes: clientMsg });
           this.log(clientMsg, 'warn');
           this.emit('client_message', { message: clientMsg, job });
@@ -863,26 +983,25 @@ class Orchestrator extends EventEmitter {
     }
     let isLogged = await this.ycombinatorEngine.isLoggedIn(page);
     if (!isLogged) {
-      const isAutonomous = this.settings.execution?.mode === 'autonomous';
-      if (isAutonomous) {
-        this.log('ℹ️ [Y Combinator] No active session found. Skipping in autonomous mode without blocking.', 'info');
-        if (this.skippedAuthPlatforms) this.skippedAuthPlatforms.add('ycombinator');
-        return 0;
-      } else {
-        this.log('⚠️ Y Combinator login required. Waiting up to 10s...', 'warn');
-        let waited = 0;
-        while (waited < 10) {
-          await new Promise(r => setTimeout(r, 2000));
-          waited += 2;
-          if (this.state === 'stopped' || this.isStopped) return 0;
+      this.log('🔑 [Y Combinator] Attempting automatic sign-in from saved vault session/credentials...', 'info');
+      try {
+        const autoRes = await autoLoginEngine.login('ycombinator');
+        if (autoRes && autoRes.status === 'success') {
           isLogged = await this.ycombinatorEngine.isLoggedIn(page);
-          if (isLogged) break;
         }
-        if (!isLogged) {
-          this.log('ℹ️ Skipping YC for this cycle.', 'info');
-          if (this.skippedAuthPlatforms) this.skippedAuthPlatforms.add('ycombinator');
-          return 0;
-        }
+      } catch (_) {}
+    }
+    if (!isLogged) {
+      this.log('🔐 [Y Combinator] Not logged in. Opening real Chrome window for login & saving credentials...', 'warn');
+      isLogged = await this.ensurePlatformInteractiveLogin(
+        'ycombinator',
+        page,
+        'https://account.ycombinator.com/?continue=https%3A%2F%2Fwww.workatastartup.com%2F',
+        () => this.ycombinatorEngine.isLoggedIn(page)
+      );
+      if (!isLogged) {
+        this.log('ℹ️ Skipping YC for this cycle.', 'info');
+        return 0;
       }
     }
     this.log('✓ Successfully verified Y Combinator active session!', 'success');
@@ -919,10 +1038,26 @@ class Orchestrator extends EventEmitter {
 
         try {
           const priorApp = tracker.findPriorApplication(job);
-          if (priorApp && (priorApp.status === 'applied' || priorApp.status === 'previously_applied')) {
-            continue;
+          if (priorApp) {
+            if (priorApp.status === 'applied' || priorApp.status === 'previously_applied') {
+              continue;
+            }
+            if (priorApp.status === 'failed' || priorApp.status === 'skipped') {
+              const lastTs = new Date(priorApp.appliedAt || priorApp.timestamp || 0).getTime();
+              if (lastTs && (Date.now() - lastTs) < 24 * 60 * 60 * 1000) {
+                continue;
+              }
+            }
           }
           unappliedCount++;
+
+          const eligibility = eligibilityEngine.evaluateEligibility(job, this.settings);
+          if (!eligibility.eligible) {
+            this.log(`🛡️ [Y Combinator] Pre-filter skipped "${job.title}" at "${job.company}" (${eligibility.reason})`, 'warn');
+            tracker.record({ ...job, status: 'skipped', notes: `Pre-filtered: ${eligibility.reason}` });
+            this.emit('stats_update', tracker.getStats(dailyLimit));
+            continue;
+          }
 
           this.currentJob = job;
           this.emit('current_job', job);
@@ -971,8 +1106,12 @@ class Orchestrator extends EventEmitter {
             this.log(`✓ Successfully applied to "${job.title}" at "${job.company}" on Y Combinator!`, 'success');
           } else if (result && result.status === 'previously_applied') {
             tracker.record({ ...job, status: 'previously_applied', notes: result.message });
+          } else if (result && result.status === 'skipped') {
+            tracker.record({ ...job, status: 'skipped', notes: result.message });
+            this.log(`⏭️ [Y Combinator] Skipped "${job.title}": ${result.message}`, 'warn');
           } else {
             tracker.record({ ...job, status: 'failed', notes: result?.message || 'Failed' });
+            this.log(`⚠️ [Y Combinator] Could not apply to "${job.title}": ${result?.message || 'Unknown error'}`, 'warn');
           }
 
           this.emit('stats_update', tracker.getStats(dailyLimit));
@@ -1022,26 +1161,16 @@ class Orchestrator extends EventEmitter {
       }
     }
     if (!isLogged) {
-      const isAutonomous = this.settings.execution?.mode === 'autonomous';
-      if (isAutonomous) {
-        this.log('ℹ️ [Otta] No active session found. Skipping in autonomous mode without blocking.', 'info');
-        if (this.skippedAuthPlatforms) this.skippedAuthPlatforms.add('otta');
+      this.log('🔐 [Otta] Not logged in. Opening real Chrome window for login & saving credentials...', 'warn');
+      isLogged = await this.ensurePlatformInteractiveLogin(
+        'otta',
+        page,
+        'https://app.otta.com/login',
+        () => this.ottaEngine.isLoggedIn(page)
+      );
+      if (!isLogged) {
+        this.log('ℹ️ Skipping Otta for this cycle.', 'info');
         return 0;
-      } else {
-        this.log('⚠️ Otta login required. Waiting up to 10s...', 'warn');
-        let waited = 0;
-        while (waited < 10) {
-          await new Promise(r => setTimeout(r, 2000));
-          waited += 2;
-          if (this.state === 'stopped' || this.isStopped) return 0;
-          isLogged = await this.ottaEngine.isLoggedIn(page);
-          if (isLogged) break;
-        }
-        if (!isLogged) {
-          this.log('ℹ️ Skipping Otta for this cycle.', 'info');
-          if (this.skippedAuthPlatforms) this.skippedAuthPlatforms.add('otta');
-          return 0;
-        }
       }
     }
     this.log('✓ Successfully verified Otta active session!', 'success');
@@ -1078,8 +1207,16 @@ class Orchestrator extends EventEmitter {
 
         try {
           const priorApp = tracker.findPriorApplication(job);
-          if (priorApp && (priorApp.status === 'applied' || priorApp.status === 'previously_applied')) {
-            continue;
+          if (priorApp) {
+            if (priorApp.status === 'applied' || priorApp.status === 'previously_applied') {
+              continue;
+            }
+            if (priorApp.status === 'failed' || priorApp.status === 'skipped') {
+              const lastTs = new Date(priorApp.appliedAt || priorApp.timestamp || 0).getTime();
+              if (lastTs && (Date.now() - lastTs) < 24 * 60 * 60 * 1000) {
+                continue;
+              }
+            }
           }
           unappliedCount++;
 
@@ -1130,8 +1267,12 @@ class Orchestrator extends EventEmitter {
             this.log(`✓ Successfully applied to "${job.title}" at "${job.company}" on Otta!`, 'success');
           } else if (result && result.status === 'previously_applied') {
             tracker.record({ ...job, status: 'previously_applied', notes: result.message });
+          } else if (result && result.status === 'skipped') {
+            tracker.record({ ...job, status: 'skipped', notes: result.message });
+            this.log(`⏭️ [Y Combinator] Skipped "${job.title}": ${result.message}`, 'warn');
           } else {
             tracker.record({ ...job, status: 'failed', notes: result?.message || 'Failed' });
+            this.log(`⚠️ [Y Combinator] Could not apply to "${job.title}": ${result?.message || 'Unknown error'}`, 'warn');
           }
 
           this.emit('stats_update', tracker.getStats(dailyLimit));
@@ -1186,7 +1327,6 @@ class Orchestrator extends EventEmitter {
     }
     if (!loggedIn) {
       // 1. Check if user configured credentials in vault for autonomous silent login
-      const autoLoginEngine = require('./autoLoginEngine');
       const creds = vaultManager.getPlatformCredentials('linkedin');
       if (creds && creds.email && creds.password) {
         this.log(`🤖 [Auto-Login] No active session detected. Executing autonomous silent login for ${creds.email}...`, 'info');
@@ -1209,24 +1349,27 @@ class Orchestrator extends EventEmitter {
             }
           }
           loggedIn = await browserBridge.isLinkedInLoggedIn();
-        } else if (loginRes.status === 'bad_credentials') {
-          this.log(`❌ [Auto-Login] Incorrect email or password. Please update credentials in Dashboard.`, 'error');
-          throw new Error('LinkedIn login failed: Invalid credentials. Please update credentials in the Dashboard.');
         }
-      } else {
-        this.log('⚠️ LinkedIn credentials not found in vault. Please enter your email and password in the Auto-Login panel.', 'warn');
-        this.emit('auth_challenge_required', { platform: 'linkedin', challengeType: 'credentials_needed', message: 'Please enter your LinkedIn credentials in the Auto-Login panel.' });
-        
-        let waited = 0;
-        while (waited < 120 && !(await browserBridge.isLinkedInLoggedIn())) {
-          await new Promise(r => setTimeout(r, 3000));
-          waited += 3;
-        }
-        loggedIn = await browserBridge.isLinkedInLoggedIn();
       }
 
       if (!loggedIn) {
-        throw new Error('LinkedIn authentication incomplete. Please enter credentials or verification code in the dashboard.');
+        this.log('🔐 [LinkedIn] Not logged in. Opening real Chrome window for login & saving credentials...', 'warn');
+        loggedIn = await this.ensurePlatformInteractiveLogin(
+          'linkedin',
+          page,
+          'https://www.linkedin.com/login',
+          async () => {
+            try {
+              await page.goto('https://www.linkedin.com/feed/', { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+            } catch (_) {}
+            return await browserBridge.isLinkedInLoggedIn();
+          }
+        );
+      }
+
+      if (!loggedIn) {
+        this.log('ℹ️ Skipping LinkedIn for this cycle (login incomplete or skipped).', 'warn');
+        return 0;
       }
     }
     this.log('✓ Successfully verified LinkedIn active session!', 'success');
@@ -1279,6 +1422,10 @@ class Orchestrator extends EventEmitter {
             this.log(`⏭️ History checkpoint: Skipping already applied job: "${job.title}" at "${job.company}" (Applied ${appliedDate})`, 'info');
             continue;
           }
+          if (tracker.hasAppliedCompanyToday(job.company)) {
+            this.log(`🛡️ Golden Rule: Already applied to "${job.company}" today. Skipping.`, 'info');
+            continue;
+          }
 
           this.currentJob = job;
           this.emit('current_job', job);
@@ -1323,6 +1470,13 @@ class Orchestrator extends EventEmitter {
           if (detected.type === 'already_applied') {
             this.log(`✓ LinkedIn confirms already applied for "${job.title}" at "${job.company}". Updating history and skipping.`, 'info');
             tracker.record({ ...job, status: 'previously_applied', notes: detected.message || 'Already applied on LinkedIn' });
+            this.emit('stats_update', tracker.getStats(dailyLimit));
+            continue;
+          }
+
+          if (detected.type === 'closed') {
+            this.log(`🔒 Role closed by employer: "${job.title}" at "${job.company}". Auto-skipping.`, 'info');
+            tracker.record({ ...job, status: 'skipped', notes: detected.message || 'Position closed by employer' });
             this.emit('stats_update', tracker.getStats(dailyLimit));
             continue;
           }
@@ -1546,7 +1700,7 @@ class Orchestrator extends EventEmitter {
             } else {
               await this.easyApplyModal.dismissModal(page);
             }
-            const clientMsg = result.clientMessage || `Sir, this is the problem we are facing: ${result.message || 'AI could not resolve form obstacle'}. So we are canceling the job apply, you please see another one.`;
+            const clientMsg = result.clientMessage || `Platform Notice: ${result.message || 'AI could not resolve form obstacle'}. Outreach note generated.`;
             tracker.record({ ...job, status: 'canceled', notes: clientMsg });
             this.log(clientMsg, 'warn');
             this.emit('client_message', { message: clientMsg, job });

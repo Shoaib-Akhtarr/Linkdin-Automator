@@ -1,0 +1,48 @@
+{
+  "version": "1.0",
+  "lastUpdated": "2026-12-08T07:41:31.857Z",
+  "resolutions": {
+    "wellfound.com::no_open_application_form_or_authentication_gate_de": {
+      "signature": "wellfound.com::no_open_application_form_or_authentication_gate_de",
+      "domain": "wellfound.com",
+      "errorType": "NO OPEN APPLICATION FORM OR AUTHENTICATION GATE DETECTED ON CAREER PORTAL",
+      "successCount": 2,
+      "failureCount": 0,
+      "firstDiscoveredAt": "2026-12-08T07:29:18.780Z",
+      "solutionPlan": [
+        {
+          "action": "navigate",
+          "selector": "url",
+          "value": "https://wellfound.com/jobs/3907547-backend-software-engineer-mid-level-senior",
+          "description": "Navigate to the correct CircleCI job listing URL to ensure we are on the right page."
+        },
+        {
+          "action": "wait",
+          "selector": "body",
+          "value": "2000",
+          "description": "Wait for the page to fully load and render the job details and application buttons."
+        },
+        {
+          "action": "click",
+          "selector": "button:has-text('Apply')",
+          "value": "",
+          "description": "Click the 'Apply' button to start the application process."
+        },
+        {
+          "action": "wait",
+          "selector": "body",
+          "value": "2000",
+          "description": "Wait for the application form or authentication gate to appear."
+        },
+        {
+          "action": "click",
+          "selector": "button:has-text('Apply now')",
+          "value": "",
+          "description": "If an 'Apply now' button appears, click it to proceed with the application."
+        }
+      ],
+      "strategy": "Navigate to the correct CircleCI job listing on Wellfound and click the 'Apply' button to initiate the application flow.",
+      "lastResolvedAt": "2026-12-08T07:41:31.857Z"
+    }
+  }
+}

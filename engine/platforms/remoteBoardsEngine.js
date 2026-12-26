@@ -175,7 +175,7 @@ class RemoteBoardsEngine {
                 const descMatch = it.match(/<description><!\[CDATA\[(.*?)\]\]><\/description>/s) || it.match(/<description>(.*?)<\/description>/s);
 
                 const rawTitle = titleMatch ? titleMatch[1].trim() : '';
-                const url = linkMatch ? linkMatch[1].trim() : '';
+                const url = linkMatch ? linkMatch[1].replace(/&amp;/g, '&').trim() : '';
                 if (!rawTitle || !url || seenUrls.has(url)) continue;
 
                 // Format: "Company: Title"
@@ -311,6 +311,10 @@ class RemoteBoardsEngine {
     // Pre-flight check before touching the browser or loading any external site
     const preFlight = tracker.evaluatePreFlightClass(job);
     if (preFlight.action === 'SKIP') {
+      if (preFlight.class === 'COMPANY_DAILY_CAP') {
+        update(`🛡️ Golden Rule: Already applied to "${job.company}" today. Skipping.`);
+        return { status: 'skipped', code: 'CODE_GOLDEN_RULE_COMPANY_ONCE_PER_DAY', reason: 'Golden Rule: max 1 application per company per day' };
+      }
       if (preFlight.class === 'DONE') {
         update(`⏭️ Pre-flight: Already applied within 90d. Skipping.`);
         return { status: 'skipped', code: 'CODE_PREFLIGHT_ALREADY_APPLIED', reason: 'Already applied' };
@@ -325,20 +329,49 @@ class RemoteBoardsEngine {
       }
     }
 
+    // Normalize HTML entities in RSS URLs (e.g. &amp; -> &) and match aggregator domains case-insensitively
+    if (job.url) job.url = String(job.url).replace(/&amp;/g, '&').trim();
+    if (job.applyUrl) job.applyUrl = String(job.applyUrl).replace(/&amp;/g, '&').trim();
+    const initialUrl = job.url || job.applyUrl || '';
+    const initialLower = initialUrl.toLowerCase();
+    const setResolvedUrl = (resolvedUrl) => {
+      job.url = resolvedUrl;
+      job.applyUrl = resolvedUrl;
+    };
+
+    const isCloudflareChallenge = async (p) => {
+      try {
+        const title = (await p.title().catch(() => '')) || '';
+        const curUrl = (p.url() || '').toLowerCase();
+        if (/just a moment/i.test(title) || curUrl.includes('__cf_chl_')) return true;
+        return await p.evaluate(() => {
+          const txt = (document.body?.innerText || '').slice(0, 500);
+          return /checking your browser|verify you are human|just a moment\.\.\./i.test(txt);
+        }).catch(() => false);
+      } catch (_) {
+        return false;
+      }
+    };
+
     // If listing is from WeWorkRemotely, visit page to resolve direct employer ATS career portal URL
-    if (job.url && job.url.includes('weworkremotely.com')) {
+    if (initialLower.includes('weworkremotely.com')) {
       try {
         update(`🌐 [We Work Remotely] Resolving direct ATS portal URL for "${job.title}"...`);
-        await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.goto(initialUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
         await this.bridge.humanDelay(1500, 2500);
+
+        if (await isCloudflareChallenge(page)) {
+          update(`🛡️ [We Work Remotely] Blocked by Cloudflare challenge. Skipping without bypassing.`);
+          return { status: 'blocked', code: 'CODE_CLOUDFLARE_CHALLENGE', reason: 'We Work Remotely gated by Cloudflare challenge' };
+        }
 
         const destinationUrl = await page.evaluate(() => {
           const btn = document.querySelector('#job-cta-alt, a#job-cta, a.apply-button, a.apply, [id*="job-cta"]');
           let target = btn ? btn.getAttribute('href') : null;
           if (!target || target.includes('find-your-plan') || target.includes('/job-seekers/account/')) {
-            const candidate = Array.from(document.querySelectorAll('a')).find(a => 
-              /apply now|apply for this position/i.test(a.innerText) && 
-              !/find-your-plan/i.test(a.href) && 
+            const candidate = Array.from(document.querySelectorAll('a')).find(a =>
+              /apply now|apply for this position/i.test(a.innerText) &&
+              !/find-your-plan/i.test(a.href) &&
               !/job-seekers/i.test(a.href)
             );
             target = candidate ? candidate.getAttribute('href') : null;
@@ -346,31 +379,76 @@ class RemoteBoardsEngine {
           return target;
         });
 
-        if (destinationUrl && destinationUrl.startsWith('http')) {
+        if (destinationUrl && destinationUrl.startsWith('http') && !destinationUrl.toLowerCase().includes('weworkremotely.com')) {
           update(`✓ Resolved direct ATS portal: ${destinationUrl.slice(0, 65)}...`);
-          job.url = destinationUrl;
+          setResolvedUrl(destinationUrl);
+        } else {
+          // Fallback: Check page description or text for outbound apply link
+          const textApplyLink = await page.evaluate(() => {
+            const externalLinks = Array.from(document.querySelectorAll('.listing-container a[href^="http"], #job-overview a[href^="http"]'));
+            const ats = externalLinks.find(a => !a.href.toLowerCase().includes('weworkremotely.com') && /apply|jobs|career|greenhouse|lever|ashby/i.test(a.href));
+            return ats ? ats.href : null;
+          });
+          if (textApplyLink) {
+            update(`✓ Resolved outbound employer portal from listing text: ${textApplyLink.slice(0, 65)}...`);
+            setResolvedUrl(textApplyLink);
+          } else {
+            // Try clicking visible Apply button to capture redirect / new tab
+            const cta = await page.$('#job-cta-alt, a#job-cta, a.apply-button, a:has-text("Apply for this position"), a:has-text("Apply now")').catch(() => null);
+            if (cta && await cta.isVisible().catch(() => false)) {
+              const newPagePromise = page.context().waitForEvent('page', { timeout: 7000 }).catch(() => null);
+              await cta.click({ force: true }).catch(() => {});
+              await this.bridge.humanDelay(1500, 2500);
+              const popup = await newPagePromise;
+              if (popup) {
+                await popup.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {});
+                const popupUrl = popup.url();
+                if (popupUrl && popupUrl.startsWith('http') && !popupUrl.toLowerCase().includes('weworkremotely.com')) {
+                  update(`✓ Captured external ATS tab from WWR: ${popupUrl.slice(0, 65)}...`);
+                  setResolvedUrl(popupUrl);
+                  const result = await this.externalApply.applyDirectUrl(popup, job, options);
+                  await popup.close().catch(() => {});
+                  return result;
+                }
+                await popup.close().catch(() => {});
+              } else if (page.url().startsWith('http') && !page.url().toLowerCase().includes('weworkremotely.com')) {
+                setResolvedUrl(page.url());
+              }
+            }
+          }
         }
       } catch (wwrErr) {
         update(`⚠️ WWR portal resolution note: ${wwrErr.message}`);
       }
+
+      // If job.url is still on WeWorkRemotely, it cannot be auto-filled directly
+      if ((job.url || '').toLowerCase().includes('weworkremotely.com')) {
+        update(`⚠️ Could not resolve direct employer ATS from WeWorkRemotely listing. Skipping.`);
+        return { status: 'skipped', code: 'CODE_WWR_UNRESOLVED', reason: 'Could not resolve outbound employer ATS portal' };
+      }
     }
 
-    // If listing is from RemoteOK, resolve direct employer ATS career portal URL
-    if (job.url && job.url.includes('remoteok.com')) {
+    // If listing is from RemoteOK (case-insensitive to match remoteOK.com), resolve direct employer ATS career portal URL
+    if (initialLower.includes('remoteok.com')) {
       try {
         update(`🌐 [RemoteOK] Resolving direct employer ATS portal for "${job.title}"...`);
-        await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.goto(initialUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
         await this.bridge.humanDelay(1500, 2500);
+
+        if (await isCloudflareChallenge(page)) {
+          update(`🛡️ [RemoteOK] Blocked by Cloudflare challenge. Skipping without bypassing.`);
+          return { status: 'blocked', code: 'CODE_CLOUDFLARE_CHALLENGE', reason: 'RemoteOK gated by Cloudflare challenge' };
+        }
 
         // 1. Look for direct external ATS links on RemoteOK page
         const directAtsHref = await page.evaluate(() => {
           const links = Array.from(document.querySelectorAll('a[href]'));
           for (const a of links) {
-            const h = a.href || '';
+            const h = (a.href || '').toLowerCase();
             if ((h.includes('greenhouse.io') || h.includes('lever.co') || h.includes('ashbyhq.com') ||
                  h.includes('myworkdayjobs.com') || h.includes('smartrecruiters.com') || h.includes('bamboohr.com') ||
                  h.includes('workable.com') || h.includes('rippling.com')) && !h.includes('remoteok.com')) {
-              return h;
+              return a.href;
             }
           }
           return null;
@@ -378,11 +456,11 @@ class RemoteBoardsEngine {
 
         if (directAtsHref) {
           update(`✓ Resolved direct ATS portal from RemoteOK: ${directAtsHref.slice(0, 65)}...`);
-          job.url = directAtsHref;
+          setResolvedUrl(directAtsHref);
         } else {
-          // 2. Click the Apply button on RemoteOK and capture destination / popup
+          // 2. Click the Apply button on RemoteOK (including a.action-apply[href^="/l/"]) and capture destination / popup
           const applyBtn = await page.$(
-            'a.prevent-default.apply, a.apply, a:has-text("Apply for this job"), a:has-text("Apply now"), button:has-text("Apply now")'
+            'a.action-apply[href^="/l/"], a[data-job-id][href^="/l/"], a.prevent-default.apply, a.apply, a:has-text("Apply for this job"), a:has-text("Apply now"), button:has-text("Apply now")'
           );
 
           if (applyBtn && await applyBtn.isVisible().catch(() => false)) {
@@ -393,10 +471,11 @@ class RemoteBoardsEngine {
             const popup = await newPagePromise;
             if (popup) {
               await popup.waitForLoadState('domcontentloaded', { timeout: 20000 }).catch(() => {});
+              await this.bridge.humanDelay(1000, 1800);
               const popupUrl = popup.url();
-              if (popupUrl && !popupUrl.includes('remoteok.com') && popupUrl.startsWith('http')) {
+              if (popupUrl && !popupUrl.toLowerCase().includes('remoteok.com') && popupUrl.startsWith('http')) {
                 update(`✓ Captured external ATS tab from RemoteOK: ${popupUrl.slice(0, 65)}...`);
-                job.url = popupUrl;
+                setResolvedUrl(popupUrl);
                 const result = await this.externalApply.applyDirectUrl(popup, job, options);
                 await popup.close().catch(() => {});
                 return result;
@@ -406,26 +485,27 @@ class RemoteBoardsEngine {
 
             // Check if page navigated or revealed an external link / modal
             const currentUrl = page.url();
-            if (currentUrl && !currentUrl.includes('remoteok.com') && currentUrl.startsWith('http')) {
+            if (currentUrl && !currentUrl.toLowerCase().includes('remoteok.com') && currentUrl.startsWith('http')) {
               update(`✓ Navigated to employer portal: ${currentUrl.slice(0, 65)}...`);
-              job.url = currentUrl;
+              setResolvedUrl(currentUrl);
             } else {
               // Check if modal or expand revealed an outbound link
               const revealedLink = await page.evaluate(() => {
                 const links = Array.from(document.querySelectorAll('a[href^="http"]'));
-                const ext = links.find(a => 
-                  !a.href.includes('remoteok.com') && 
-                  !a.href.includes('twitter.com') && 
-                  !a.href.includes('facebook.com') && 
-                  !a.href.includes('linkedin.com') && 
-                  /apply|jobs|career/i.test(a.href)
-                );
+                const ext = links.find(a => {
+                  const h = a.href.toLowerCase();
+                  return !h.includes('remoteok.com') &&
+                    !h.includes('twitter.com') &&
+                    !h.includes('facebook.com') &&
+                    !h.includes('linkedin.com') &&
+                    /apply|jobs|career|greenhouse|lever|ashby|workable/i.test(h);
+                });
                 return ext ? ext.href : null;
               });
 
               if (revealedLink) {
                 update(`✓ Found revealed outbound application link: ${revealedLink.slice(0, 65)}...`);
-                job.url = revealedLink;
+                setResolvedUrl(revealedLink);
               }
             }
           }
@@ -435,18 +515,112 @@ class RemoteBoardsEngine {
       }
 
       // If job.url is still on RemoteOK, it cannot be auto-applied directly
-      if (job.url && job.url.includes('remoteok.com')) {
+      if ((job.url || '').toLowerCase().includes('remoteok.com')) {
         update(`⚠️ Could not resolve direct employer ATS from RemoteOK listing. Skipping.`);
         return { status: 'skipped', code: 'CODE_REMOTEOK_UNRESOLVED', reason: 'Could not resolve outbound employer ATS portal' };
       }
     }
 
+    // If listing is from Remotive, resolve direct employer ATS career portal URL
+    if (initialLower.includes('remotive.com')) {
+      try {
+        update(`🌐 [Remotive] Resolving direct employer ATS portal for "${job.title}"...`);
+        await page.goto(initialUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await this.bridge.humanDelay(1500, 2500);
+
+        if (await isCloudflareChallenge(page)) {
+          update(`🛡️ [Remotive] Blocked by Cloudflare challenge. Skipping without bypassing.`);
+          return { status: 'blocked', code: 'CODE_CLOUDFLARE_CHALLENGE', reason: 'Remotive gated by Cloudflare challenge' };
+        }
+
+        // 1. Check for direct external ATS links already on the page
+        const directAtsHref = await page.evaluate(() => {
+          const links = Array.from(document.querySelectorAll('a[href]'));
+          for (const a of links) {
+            const h = (a.href || '').toLowerCase();
+            if ((h.includes('greenhouse.io') || h.includes('lever.co') || h.includes('ashbyhq.com') ||
+                 h.includes('myworkdayjobs.com') || h.includes('smartrecruiters.com') || h.includes('bamboohr.com') ||
+                 h.includes('workable.com') || h.includes('rippling.com') || h.includes('tally.so')) && !h.includes('remotive.com')) {
+              return a.href;
+            }
+          }
+          return null;
+        });
+
+        if (directAtsHref) {
+          update(`✓ Resolved direct ATS portal from Remotive: ${directAtsHref.slice(0, 65)}...`);
+          setResolvedUrl(directAtsHref);
+        } else {
+          // 2. Click Remotive's "Apply for this position" trigger (processApplyClick) and capture popup/navigation
+          const applyBtn = await page.$(
+            'a[onclick*="processApplyClick"], a:has-text("Apply for this position"), a:has-text("Apply now"), button:has-text("Apply for this position")'
+          );
+          if (applyBtn && await applyBtn.isVisible().catch(() => false)) {
+            const newPagePromise = page.context().waitForEvent('page', { timeout: 8000 }).catch(() => null);
+            await applyBtn.click({ force: true }).catch(() => {});
+            await this.bridge.humanDelay(2000, 3500);
+
+            const popup = await newPagePromise;
+            if (popup) {
+              await popup.waitForLoadState('domcontentloaded', { timeout: 20000 }).catch(() => {});
+              await this.bridge.humanDelay(1000, 1800);
+              const popupUrl = popup.url();
+              if (popupUrl && !popupUrl.toLowerCase().includes('remotive.com') && popupUrl.startsWith('http')) {
+                update(`✓ Captured external ATS tab from Remotive: ${popupUrl.slice(0, 65)}...`);
+                setResolvedUrl(popupUrl);
+                const result = await this.externalApply.applyDirectUrl(popup, job, options);
+                await popup.close().catch(() => {});
+                return result;
+              }
+              await popup.close().catch(() => {});
+            }
+
+            const currentUrl = page.url();
+            if (currentUrl && !currentUrl.toLowerCase().includes('remotive.com') && currentUrl.startsWith('http')) {
+              update(`✓ Navigated to employer portal from Remotive: ${currentUrl.slice(0, 65)}...`);
+              setResolvedUrl(currentUrl);
+            } else {
+              // Check if a modal/popover revealed an outbound link
+              const revealedLink = await page.evaluate(() => {
+                const links = Array.from(document.querySelectorAll('a[href^="http"]'));
+                const ext = links.find(a => {
+                  const h = a.href.toLowerCase();
+                  return !h.includes('remotive.com') &&
+                    !h.includes('twitter.com') &&
+                    !h.includes('facebook.com') &&
+                    !h.includes('linkedin.com') &&
+                    /apply|jobs|career|greenhouse|lever|ashby|workable/i.test(h);
+                });
+                return ext ? ext.href : null;
+              });
+              if (revealedLink) {
+                update(`✓ Found revealed outbound link on Remotive: ${revealedLink.slice(0, 65)}...`);
+                setResolvedUrl(revealedLink);
+              }
+            }
+          }
+        }
+      } catch (rmtErr) {
+        update(`⚠️ Remotive portal resolution note: ${rmtErr.message}`);
+      }
+
+      if ((job.url || '').toLowerCase().includes('remotive.com')) {
+        update(`⚠️ Could not resolve direct employer ATS from Remotive listing. Skipping.`);
+        return { status: 'skipped', code: 'CODE_REMOTIVE_UNRESOLVED', reason: 'Could not resolve outbound employer ATS portal' };
+      }
+    }
+
     // If listing is from Jobicy, resolve direct employer ATS career portal URL
-    if (job.url && job.url.includes('jobicy.com')) {
+    if (initialLower.includes('jobicy.com')) {
       try {
         update(`🌐 [Jobicy] Resolving direct employer ATS portal for "${job.title}"...`);
-        await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.goto(initialUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
         await this.bridge.humanDelay(1500, 2500);
+
+        if (await isCloudflareChallenge(page)) {
+          update(`🛡️ [Jobicy] Blocked by Cloudflare challenge. Skipping without bypassing.`);
+          return { status: 'blocked', code: 'CODE_CLOUDFLARE_CHALLENGE', reason: 'Jobicy gated by Cloudflare challenge' };
+        }
 
         const resolved = await page.evaluate(async () => {
           // 1. Check for standard external ATS links anywhere on the page
@@ -496,8 +670,34 @@ class RemoteBoardsEngine {
           update(`✓ Resolved direct ATS portal: ${resolved.url.slice(0, 65)}...`);
           job.url = resolved.url;
         } else if (resolved && resolved.requiresAuth) {
-          update(`⚠️ [Jobicy] Employer apply link is gated behind Jobicy sign-in. Please log in to Jobicy in Chrome to enable Jobicy applications.`);
-          return { status: 'skipped', code: 'CODE_JOBICY_SIGNIN_REQUIRED', reason: 'Jobicy account sign-in required' };
+          const autoLoginEngine = require('../autoLoginEngine');
+          update(`🔐 [Jobicy] Sign-in required to reveal employer apply link. Opening real Chrome window...`);
+          const loginRes = await autoLoginEngine.promptInteractiveLogin({
+            platform: 'jobicy',
+            url: 'https://jobicy.com/login',
+            job,
+            message: `Jobicy login required to reveal the apply link for "${job.title}" at "${job.company}". Please sign in in the opened Chrome window.`,
+            targetPage: page
+          });
+          if (loginRes && loginRes.status === 'logged_in') {
+            await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+            await this.bridge.humanDelay(1500, 2500);
+            const retryResolved = await page.evaluate(async () => {
+              const links = Array.from(document.querySelectorAll('a[href]'));
+              for (const a of links) {
+                const h = a.href || '';
+                if ((h.includes('greenhouse.io') || h.includes('lever.co') || h.includes('ashbyhq.com') || h.includes('myworkdayjobs.com') || h.includes('smartrecruiters.com') || h.includes('bamboohr.com') || h.includes('rippling.com')) && !h.includes('jobicy.com')) {
+                  return { url: h };
+                }
+              }
+              return null;
+            }).catch(() => null);
+            if (retryResolved && retryResolved.url) {
+              job.url = retryResolved.url;
+            }
+          } else {
+            return { status: 'skipped', code: 'CODE_JOBICY_SIGNIN_REQUIRED', reason: 'Jobicy account sign-in required' };
+          }
         }
       } catch (jobicyErr) {
         update(`⚠️ Jobicy portal resolution note: ${jobicyErr.message}`);

@@ -205,17 +205,11 @@ class AICVOptimizer {
     // --- LEVEL 1: Groq Cloud API ---
     if (true || process.env.GROQ_API_KEY || (this.provider === 'groq' && this.apiKey)) {
       try {
-        console.log(`⚡ [Hybrid AI Engine] Level 1: Calling Groq Cloud API (${this.groqModel})...`);
-        const prompt = this.buildPrompt(masterProfile, job, matchAnalysis);
-        const groqResult = await this.callGroq(prompt);
-        const rawResponse = typeof groqResult === 'object' ? groqResult.content : groqResult;
-        const usedModel = typeof groqResult === 'object' ? groqResult.model : this.groqModel;
-        const parsed = this.parseJSONResponse(rawResponse);
-
-        if (parsed) {
-          const sanitized = this.enforceIntegrity(parsed, masterProfile, matchAnalysis, 'groq', usedModel, job);
-          console.log(`✓ [Hybrid AI Engine] Groq Cloud API (${usedModel}) successfully optimized CV.`);
-          return sanitized;
+        console.log(`⚡ [Hybrid AI Engine] Level 1: Calling Groq Cloud API (${this.groqModel}) with self-critique loop...`);
+        const groqResult = await this.optimizeWithGroqCritiqueLoop(masterProfile, job, matchAnalysis);
+        if (groqResult) {
+          console.log(`✓ [Hybrid AI Engine] Groq Cloud API (${groqResult.model}) passed all CV rules & verification.`);
+          return groqResult;
         }
         console.warn('⚠️ [Hybrid AI Engine] Groq returned invalid JSON. Falling back to Level 2 (Local Ollama)...');
       } catch (groqErr) {
@@ -279,64 +273,67 @@ class AICVOptimizer {
     const verifiedPreferred = matchAnalysis.skills.preferred.verified.map(s => s.name);
     const criticalGaps = matchAnalysis.gaps.criticalGaps || [];
 
-    const systemPrompt = `You are an expert resume writer and career strategist for a Junior AI/ML Engineer.
-Your duty is to truthfully tailor a candidate's resume for a specific job opening using their real background.
+    const cvTailor = require('./cvTailor');
+    const catalog = cvTailor.getVerifiedProjectCatalog ? cvTailor.getVerifiedProjectCatalog() : (masterProfile.projects || []);
+    const catalogSummary = catalog.map((p, idx) =>
+      `  (${idx + 1}) ${p.name} [${p.techStack.join(', ')}]\n` +
+      p.bullets.map(b => `      - ${b}`).join('\n')
+    ).join('\n');
 
-CRITICAL INTEGRITY & TRUTH RULES:
-1. STRICT HONESTY: Absolutely NO fabrication of any kind. Never invent technologies, databases, frameworks, metrics, or employers.
-2. VERIFIED SKILLS ONLY: The candidate ONLY has the verified skills listed below. You must NEVER claim skills from the "CRITICAL GAPS / DO NOT CLAIM" list.
-3. DYNAMIC TARGETED PROJECT SUGGESTIONS (MANDATORY): Do NOT repeat the exact same static projects in every resume. Based on the target job requirements (${job.title} at ${job.company}), generate 2 to 3 tailored project suggestions with creative, professional titles and action-oriented bullet points. Each suggested project techStack must draw strictly from the candidate verified skills list.
-4. REFRAME, DO NOT INVENT: Reframe existing verified bullet points to highlight aspects relevant to the target job without changing the underlying truth.
-5. ATS FRIENDLY & CONCISE: Produce clear, professional, active-voice descriptions. Max 25 words per bullet.
-6. METRICS: Use a number only if it is in the background. Otherwise use defensible qualitative phrasing or a placeholder like [X%] for the candidate to fill in. Never invent unverified metrics.
-7. JUNIOR SENIORITY: Keep seniority realistic ("built", "implemented", "developed", "trained", "integrated"; avoid "led" or "architected" unless in the background).
-8. TENSE: Present tense for the current role, past tense for earlier work.
-9. FORBIDDEN WORDS: Do not use: proven, robust, seamless, rigorous, cutting-edge, production-grade, architected.
-10. NO REPETITION ACROSS SECTIONS: Experience bullets and projects must not repeat the same tools or accomplishment.
-11. BULLET STRUCTURE: Every bullet follows: action -> method/tool -> result. End with [metric] if no real result exists.
-12. PROFESSIONAL SUMMARY (3 sentences, no buzzwords):
-    - Sentence 1: Who the candidate is - BS Computer Science student, ~2 years experience, core specialization aligned to THIS role.
-    - Sentence 2: Key technical accomplishments or strongest verified skills most relevant to THIS specific job.
-    - Sentence 3: What specific value they bring to THIS company and role. Handwritten for this exact job.
-13. HEADER TITLE: Must match candidate real job title (Junior AI Engineer), optionally followed by a focus area.
-14. PROGRESSION TITLE (tailoredProgressionRole): Suggest the upgraded title to show after "AI Intern ->" in the experience section. Must reflect the target role domain (e.g., "Junior LLM Engineer", "Junior ML Engineer", "Junior AI Automation Engineer"). Must start with "Junior". Max 5 words.
-15. EXPERIENCE BULLETS: Rewrite ALL 4 bullets specifically for THIS job. Front-load most relevant verified skills for THIS role.
+    const systemPrompt = `You are an elite technical resume writer and career strategist for a Forward-Deployed AI Engineer.
+Your duty is to truthfully tailor the candidate's 1-page ATS resume for a specific job opening using ONLY verified facts from their real background.
 
-Return ONLY a valid JSON object matching the requested schema. No conversational preamble or postscript.`;
+CRITICAL INTEGRITY & QUALITY RULES:
+1. STRICT HONESTY: Absolutely NO fabrication of technologies, metrics, client counts, or employers. Never claim skills from CRITICAL GAPS.
+2. VERIFIED GITHUB PROJECT CATALOG ONLY: Pick the 3 best-suited projects for THIS job from the Verified Project Catalog below. Keep exact "Title (repo-slug)" naming and verified techStack.
+3. BULLET STYLE & ANTI-TEMPLATE RULE:
+   - Use varied, plain active engineering verbs ("Built...", "Engineered...", "Trained...", "Partnered...", "Implemented...", "Shipped...").
+   - NEVER use the repetitive template "Accomplished X as measured by Y".
+   - Max 25 words per bullet. Present tense only if describing ongoing work, PAST TENSE for AppEvolve (ended Jun 2026).
+4. CREDIBLE BENCHMARK SCOPING:
+   - Always state dataset/test size and explicit baseline (e.g., "79.06% holdout accuracy on ContractNLI vs. 33.33% random baseline", "91.67% vs. 58.33% raw cosine", "0.9924 ROC-AUC across 2,296 unseen SafeGuard/deepset samples", "90.0% 5-fold CV accuracy").
+   - NEVER output unqualified "100% recall", "0% ASR", trivial sub-millisecond I/O micro-metrics ("0.42ms telemetry write", "1.18ms routing"), or tiny sample counts ("8/8").
+5. ZERO EXPERIENCE vs. PROJECTS OVERLAP:
+   - Work Experience (AppEvolve, Jun 2024 - Jun 2026) MUST cover production deployment, stakeholder collaboration, multi-provider LLM failover, and Docker Compose handoff.
+   - NEVER mention project benchmarks (0.9924 ROC-AUC, ContractNLI, 2,296 samples, 145 chunks/sec, 0.8315 MRR) inside Experience bullets.
+6. HEADER & PROGRESSION TITLE:
+   - "tailoredTitle": "Forward-Deployed AI Engineer" (optionally add short focus like "Forward-Deployed AI Engineer (Enterprise RAG)"). NEVER prepend "Junior".
+   - "tailoredProgressionRole": Title after "AI Intern ->" aligned to target role (e.g. "Forward-Deployed AI Engineer", "AI Solutions Engineer", "Applied AI Engineer"). Max 4 words.
+7. FORBIDDEN BUZZWORDS: Do not use: proven, robust, seamless, rigorous, cutting-edge, production-grade, architected.
+8. FEW-SHOT EXAMPLES:
+   - GOOD Project Bullet: "Trained a PyTorch Residual MLP firewall achieving 0.9924 ROC-AUC (98.21% accuracy, 2.81ms inference) across 2,296 unseen SafeGuard and deepset test samples."
+   - GOOD Experience Bullet: "Partnered with product and QA stakeholders to turn enterprise document specs into containerized Next.js + FastAPI services with OpenAPI schemas and CI regression gates."
+   - BAD (DO NOT WRITE): "Accomplished 100% routing accuracy as measured by 0.42ms telemetry overhead by architecting cutting-edge pipelines."
+
+Return ONLY valid JSON matching the schema. No markdown fences or prose.`;
 
     const userPrompt = `TARGET JOB:
-- Title: ${job.title || 'AI Engineer'}
+- Title: ${job.title || 'Forward-Deployed AI Engineer'}
 - Company: ${job.company || 'Target Company'}
-- Description Excerpt: ${(job.description || '').slice(0, 600)}
-- Key Verified Overlapping Skills: ${[...verifiedRequired, ...verifiedPreferred].join(', ') || 'AI, Python, FastAPI'}
+- Description Excerpt: ${(job.description || '').slice(0, 750)}
+- Key Verified Overlapping Skills: ${[...verifiedRequired, ...verifiedPreferred].join(', ') || 'Python, FastAPI, LangGraph, Qdrant, PyTorch, Next.js, Docker'}
 - CRITICAL GAPS / DO NOT CLAIM: ${criticalGaps.length > 0 ? criticalGaps.join(', ') : 'None'}
 
 CANDIDATE VERIFIED PROFILE:
-- Real Title: Junior AI Engineer (progressed from AI Intern)
-- Experience: ~2 years hands-on AI engineering at AppEvolve (Jun 2024 - Present)
-- Education: BS in Computer Science student at University of Gujrat
-- Current Summary: ${masterProfile.summary}
-- Verified Experience Bullets (AppEvolve - Current Role):
+- Name: ${masterProfile.personal?.fullName || 'SHOAIB AKHTAR'}
+- Target Title: Forward-Deployed AI Engineer
+- Experience: 2 years at AppEvolve (Jun 2024 - Jun 2026, Full-time On-site; ended Jun 2026 -> use PAST TENSE)
+- Education: BS Computer Science, University of Gujrat (Oct 2023 - Present, Expected 2027)
+- Verified Experience Bullets (AppEvolve):
 ${masterProfile.experience[0]?.bullets.map((b, i) => `  [${i + 1}] ${b}`).join('\n')}
+
+- Verified GitHub Project Catalog (SELECT BEST 3 FOR THIS JOB):
+${catalogSummary}
 
 - Candidate Verified Skills:
 ${(masterProfile.getAllVerifiedSkills ? masterProfile.getAllVerifiedSkills() : []).join(', ')}
 
 TASK:
-1. "tailoredTitle": Match candidate real job title (Junior AI Engineer), optionally add focus area (e.g., "Junior AI Engineer (LLM Systems)").
-2. "tailoredProgressionRole": A specific junior-level title to replace "Junior AI Engineer" after "AI Intern ->" in the experience line. Must reflect the target job domain. Examples: "Junior LLM Engineer", "Junior ML Engineer", "Junior AI Automation Engineer", "Junior RAG Engineer". Must start with "Junior". Max 5 words.
-3. "tailoredSummary": Write a 3-sentence professional summary SPECIFICALLY tailored for ${job.title} at ${job.company}:
-   - Sentence 1: BS CS student, ~2 years experience, core specialization for THIS role.
-   - Sentence 2: Key technical strengths and verified accomplishments most relevant to THIS job.
-   - Sentence 3: What value you bring specifically to ${job.company} and this ${job.title} role.
-   No buzzwords. Max 80 words total.
-4. "tailoredExperienceBullets": Rewrite ALL 4 experience bullets targeting THIS specific job. Front-load most relevant skills for this role. PRESENT TENSE. action -> method/tool -> result/[metric]. Max 25 words each.
-5. "selectedProjects": Generate 2 distinct role-targeted project suggestions for ${job.title} at ${job.company}:
-   - CRITICAL: Do NOT repeat primary tools already in experience bullets. Show different verified skills.
-   - Each project has:
-     "name": Concise, professional project title
-     "techStack": [Array of verified technologies only]
-     "bullets": [2 concise bullets, max 25 words each, action -> method/tool -> result/[metric]]
+1. "tailoredTitle": "Forward-Deployed AI Engineer" (or with concise focus area matching this JD).
+2. "tailoredProgressionRole": Role after "AI Intern ->" (e.g. "Forward-Deployed AI Engineer", "AI Solutions Engineer", "Applied AI Engineer"). Max 4 words.
+3. "tailoredSummary": 3 concise sentences (max 65 words total) tailored to ${job.title} at ${job.company}.
+4. "tailoredExperienceBullets": Rewrite ALL 4 AppEvolve bullets in PAST TENSE tailored to ${job.title}, focusing on production delivery, stakeholders, failover, and Docker CI handoff (zero project benchmark overlap). Max 24 words each.
+5. "selectedProjects": Select the BEST 3 projects from the Verified GitHub Project Catalog above for ${job.title} at ${job.company}, keeping exact "Title (repo-slug)" names, verified techStack, and 2 crisp bullets per project (max 26 words each) with scoped baselines.
 
 OUTPUT JSON SCHEMA:
 {
@@ -346,7 +343,7 @@ OUTPUT JSON SCHEMA:
   "tailoredExperienceBullets": ["string", "string", "string", "string"],
   "selectedProjects": [
     {
-      "name": "Project name",
+      "name": "Project Title (repo-slug)",
       "techStack": ["string", "string"],
       "bullets": ["string", "string"]
     }
@@ -359,87 +356,111 @@ OUTPUT JSON SCHEMA:
    * Direct call to Groq Cloud API with Auto-Cooldown & Token Capping
    */
   async callGroq({ systemPrompt, userPrompt }) {
+    const primaryModel = this.groqModel || 'qwen/qwen3.8-27b';
+    const candidateModels = Array.from(new Set([
+      primaryModel,
+      'openai/gpt-oss-120b',
+      'openai/gpt-oss-20b',
+      'qwen/qwen3.8-27b'
+    ]));
+
     // Try Cloud AI Gateway first
     try {
       const cloudGateway = require('./cloudAiGateway');
       const gwRes = await cloudGateway.callChatCompletions({
-        model: this.groqModel || 'qwen/qwen3.8-27b',
-        max_tokens: 580,
+        model: primaryModel,
+        max_tokens: 1400,
         temperature: 0.2,
         messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }]
       }, { requestType: 'ai_application', timeoutMs: this.groqTimeoutMs });
       const content = gwRes.choices?.[0]?.message?.content || '';
-      if (content) return { content, model: this.groqModel || 'qwen/qwen3.8-27b' };
+      if (content) return { content, model: primaryModel };
     } catch (gwErr) {
       if (gwErr.message && gwErr.message.includes('Insufficient AI credits')) {
         throw gwErr;
       }
     }
+
     const apiKey = process.env.GROQ_API_KEY || this.apiKey;
-    const model = this.groqModel || 'qwen/qwen3.8-27b';
-    let hasRetried = false;
+    let lastError = null;
 
-    while (true) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.groqTimeoutMs);
+    for (const model of candidateModels) {
+      let hasRetried = false;
+      while (true) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.groqTimeoutMs);
 
-      try {
-        const reqBody = {
-          model: model,
-          max_tokens: 580, // Prevents reserving entire 8K context while allowing full CV JSON
-          temperature: 0.2,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt }
-          ]
-        };
-
-        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`
-          },
-          body: JSON.stringify(reqBody),
-          signal: controller.signal
-        });
-
-        if (res.status === 429) {
-          const errData = await res.json().catch(() => ({}));
-          const errMsg = errData.error?.message || 'Rate limit reached';
-          const waitMatch = errMsg.match(/try again in ([\d.]+)s/i);
-          const waitSec = waitMatch ? parseFloat(waitMatch[1]) : 3;
-
-          if (!hasRetried && waitSec <= 4.5) {
-            hasRetried = true;
-            console.log(`⏳ [Groq] OTPM rate limit reached. Auto-waiting ${waitSec.toFixed(1)}s for token cooldown...`);
-            await new Promise(r => setTimeout(r, Math.ceil(waitSec * 1000) + 600));
-            continue; // Retry once after cooldown
+        try {
+          const reqBody = {
+            model,
+            max_tokens: 2000,
+            temperature: 0.2,
+            response_format: { type: 'json_object' },
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt }
+            ]
+          };
+          if (model.startsWith('openai/gpt-oss')) {
+            reqBody.reasoning_effort = 'low';
           }
 
-          throw new Error(`Groq HTTP 429: ${errMsg.slice(0, 100)}`);
-        }
+          const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`
+            },
+            body: JSON.stringify(reqBody),
+            signal: controller.signal
+          });
 
-        if (!res.ok) {
-          const errText = await res.text();
-          throw new Error(`Groq HTTP ${res.status}: ${errText.slice(0, 100)}`);
-        }
+          if (res.status === 429) {
+            const errData = await res.json().catch(() => ({}));
+            const errMsg = errData.error?.message || 'Rate limit reached';
+            const waitMatch = errMsg.match(/try again in ([\d.]+)s/i);
+            const waitSec = waitMatch ? parseFloat(waitMatch[1]) : 2;
 
-        const data = await res.json();
-        const content = data.choices?.[0]?.message?.content || '';
-        if (content) {
-          return { content, model };
+            if (!hasRetried && waitSec <= 3.5) {
+              hasRetried = true;
+              console.log(`⏳ [Groq] Rate limit on ${model}. Waiting ${waitSec.toFixed(1)}s...`);
+              await new Promise(r => setTimeout(r, Math.ceil(waitSec * 1000) + 500));
+              continue;
+            }
+            lastError = new Error(`Groq HTTP 429 (${model}): ${errMsg.slice(0, 100)}`);
+            console.warn(`⚠️ [Groq] ${model} rate-limited, failing over to next model...`);
+            break; // try next model
+          }
+
+          if (!res.ok) {
+            const errText = await res.text();
+            lastError = new Error(`Groq HTTP ${res.status} (${model}): ${errText.slice(0, 100)}`);
+            break; // try next model
+          }
+
+          const data = await res.json();
+          const msg = data.choices?.[0]?.message || {};
+          const content = msg.content || '';
+          if (content && content.trim()) {
+            return { content, model };
+          }
+          lastError = new Error(`Groq (${model}) returned empty response`);
+          console.warn(`⚠️ [Groq] ${model} returned empty content, failing over...`);
+          break;
+        } catch (err) {
+          if (err.name === 'AbortError') {
+            lastError = new Error(`Groq timed out (${model}) after ${this.groqTimeoutMs}ms`);
+          } else {
+            lastError = err;
+          }
+          break;
+        } finally {
+          clearTimeout(timer);
         }
-        throw new Error('Groq returned empty response');
-      } catch (err) {
-        if (err.name === 'AbortError') {
-          throw new Error(`Groq timed out after ${this.groqTimeoutMs}ms`);
-        }
-        throw err;
-      } finally {
-        clearTimeout(timer);
       }
     }
+
+    throw lastError || new Error('All Groq models failed');
   }
 
   /**
@@ -542,7 +563,7 @@ OUTPUT JSON SCHEMA:
 
     // Compose tailored summary
     const topSkills = matchingSkills.slice(0, 3).join(', ') || 'LLMs, RAG Pipelines, Python';
-    const targetTitle = job.title || masterProfile.personal?.targetTitle || 'AI Engineer';
+    const targetTitle = job.title || masterProfile.personal?.targetTitle || 'Forward-Deployed AI Engineer';
     const tailoredSummary = `Results-driven ${targetTitle} specializing in ${topSkills}. Proven track record designing autonomous multi-agent systems, scalable FastAPI backend services, and high-performance RAG pipelines with robust evaluation standards.`;
 
     // Generate role-targeted project suggestions tailored to the job
@@ -616,6 +637,7 @@ OUTPUT JSON SCHEMA:
   parseJSONResponse(rawText) {
     if (!rawText) return null;
     const cleaned = rawText
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
       .replace(/```(?:json)?/gi, '')
       .replace(/```/g, '')
       .trim();
@@ -654,29 +676,42 @@ OUTPUT JSON SCHEMA:
     const familiarGaps = (matchAnalysis.gaps?.familiarGaps || []).map(g => g.toLowerCase().replace(/\s*\(.*?\)/, ''));
     const forbidden = [...criticalGaps, ...familiarGaps];
 
-    // Helper: Strip buzzwords and soften seniority
+    // Helper: Normalize hyphens, strip buzzwords with case preservation, and soften seniority
+    const matchCase = (m, repl) => (m && m[0] === m[0].toUpperCase() ? repl.charAt(0).toUpperCase() + repl.slice(1) : repl);
     const sanitizeBuzzwords = (txt) => {
       if (!txt || typeof txt !== 'string') return txt;
       return txt
-        .replace(/\barchitected\b/gi, 'built')
-        .replace(/\bproduction-grade\b/gi, 'production')
-        .replace(/\bproven expertise\b/gi, 'hands-on experience')
-        .replace(/\bproven\b/gi, 'demonstrated')
-        .replace(/\bcutting-edge\b/gi, 'modern')
-        .replace(/\bseamless integration\b/gi, 'integration')
-        .replace(/\bseamless\b/gi, 'direct')
-        .replace(/\brobust\b/gi, 'reliable')
-        .replace(/\brigorous\b/gi, 'structured');
+        .replace(/[\u2010\u2011\u2012]/g, '-')
+        .replace(/\barchitected\b/gi, m => matchCase(m, 'built'))
+        .replace(/\bproduction-grade\b/gi, m => matchCase(m, 'production'))
+        .replace(/\bproven expertise\b/gi, m => matchCase(m, 'hands-on experience'))
+        .replace(/\bproven\b/gi, m => matchCase(m, 'demonstrated'))
+        .replace(/\bexpert (in|at)\b/gi, (m, prep) => matchCase(m, `experienced ${prep}`))
+        .replace(/\bcutting-edge\b/gi, m => matchCase(m, 'modern'))
+        .replace(/\bseamless integration\b/gi, m => matchCase(m, 'direct integration'))
+        .replace(/\bseamless\b/gi, m => matchCase(m, 'direct'))
+        .replace(/\brobust\b/gi, m => matchCase(m, 'reliable'))
+        .replace(/\brigorous\b/gi, m => matchCase(m, 'structured'))
+        .replace(/\.\s+([a-z])/g, (_, ch) => `. ${ch.toUpperCase()}`);
     };
 
-    // 0. Guard Title (Must align with candidate's real title: Junior AI Engineer)
+    // 0. Guard Title (Align with candidate's real FDE title)
+    const baseTargetTitle = masterProfile.personal?.targetTitle || 'Forward-Deployed AI Engineer';
     let tailoredTitle = llmOutput.tailoredTitle;
     if (tailoredTitle) {
-      if (!/^Junior AI Engineer/i.test(tailoredTitle)) {
-        const clean = tailoredTitle.replace(/\(verified job\)/i, '').replace(/\[.*?\]/g, '').trim();
-        const focus = clean.replace(/^(junior|senior|lead|staff)?\s*(ai|ml|machine learning)\s*(engineer)?\s*[-–/:]?\s*/i, '').trim();
-        tailoredTitle = focus ? `Junior AI Engineer (${focus})` : 'Junior AI Engineer';
+      tailoredTitle = tailoredTitle
+        .replace(/\(verified job\)/i, '')
+        .replace(/\[.*?\]/g, '')
+        .replace(/^Junior\s+/i, '')
+        .trim();
+      if (!/forward[- ]?deployed/i.test(tailoredTitle)) {
+        const focus = tailoredTitle
+          .replace(/^(senior|lead|staff|principal|entry[- ]level)?\s*(ai|ml|machine learning|software|solutions|applied ai)?\s*(engineer|developer)?\s*[-–/:]?\s*/i, '')
+          .trim();
+        tailoredTitle = (focus && focus.length <= 36) ? `${baseTargetTitle} (${focus})` : baseTargetTitle;
       }
+    } else {
+      tailoredTitle = baseTargetTitle;
     }
 
     // 1. Guard Summary
@@ -704,52 +739,69 @@ OUTPUT JSON SCHEMA:
       return bullet;
     });
 
-    // 3. Guard Projects (Supports verified master projects + verified dynamic projects)
+    // 3. Guard Projects (Verify against real GitHub project catalog — zero fabricated metrics or template rewrites)
+    const cvTailor = require('./cvTailor');
+    const verifiedCatalog = cvTailor.getVerifiedProjectCatalog ? cvTailor.getVerifiedProjectCatalog() : (masterProfile.projects || []);
     const verifiedMasterList = (masterProfile.getAllVerifiedSkills ? masterProfile.getAllVerifiedSkills() : [])
       .map(s => s.toLowerCase());
-    const allowDynamic = this.settings.dynamicProjects ?? true;
 
     let selectedProjects = [];
+    const seenIds = new Set();
     if (Array.isArray(llmOutput.selectedProjects) && llmOutput.selectedProjects.length > 0) {
       for (const proj of llmOutput.selectedProjects) {
         if (!proj.name || !Array.isArray(proj.bullets)) continue;
 
-        const original = masterProfile.projects.find(p => p.name.toLowerCase() === (proj.name || '').toLowerCase());
-        if (original) {
-          // Existing master project: freeze techStack to master profile
-          const cleanBullets = (Array.isArray(proj.bullets) && proj.bullets.length > 0 ? proj.bullets : original.bullets).map((b, i) => {
+        const cleanNameLower = String(proj.name).toLowerCase();
+        const catalogMatch = verifiedCatalog.find(p => {
+          const pLower = p.name.toLowerCase();
+          const slugMatch = pLower.match(/\(([^)]+)\)/);
+          const slug = slugMatch ? slugMatch[1] : '';
+          return pLower === cleanNameLower || (slug && cleanNameLower.includes(slug)) || cleanNameLower.includes(pLower.split('(')[0].trim());
+        });
+
+        if (catalogMatch && !seenIds.has(catalogMatch.id || catalogMatch.name)) {
+          seenIds.add(catalogMatch.id || catalogMatch.name);
+          const allowedNums = new Set(
+            (`${catalogMatch.name} ${catalogMatch.bullets.join(' ')}`.match(/\d+(?:[.,]\d+)?/g) || [])
+              .map(n => n.replace(/,/g, ''))
+          );
+          const cleanBullets = (proj.bullets.length > 0 ? proj.bullets : catalogMatch.bullets).slice(0, 2).map((b, i) => {
+            const fallbackB = catalogMatch.bullets[i] || catalogMatch.bullets[0];
+            if (!b || typeof b !== 'string') return fallbackB;
+            if (/Accomplished\s+.*?\s+as measured by/i.test(b) || /0\.42ms|1\.18ms|\b8\/8\b/i.test(b)) {
+              return fallbackB;
+            }
+            const bulletNums = (b.match(/\d+(?:[.,]\d+)?/g) || []).map(n => n.replace(/,/g, ''));
+            if (bulletNums.some(n => !allowedNums.has(n))) {
+              console.warn(`🛡️ [Integrity Guard] LLM introduced unverified number in "${catalogMatch.name}". Reverting bullet.`);
+              return fallbackB;
+            }
+            if (/ASR|attack success/i.test(b) && !/6\b|mutation/i.test(b)) {
+              return fallbackB;
+            }
             for (const badSkill of forbidden) {
               if (this.isSkillInText(b, badSkill)) {
-                console.warn(`🛡️ [Integrity Guard] LLM included unverified "${badSkill}" in project "${original.name}". Reverting bullet.`);
-                return original.bullets[i] || b;
+                console.warn(`🛡️ [Integrity Guard] LLM included unverified "${badSkill}" in project "${catalogMatch.name}". Reverting bullet.`);
+                return fallbackB;
               }
             }
-            return b;
+            return b.trim();
           });
 
           selectedProjects.push({
-            name: original.name,
-            techStack: [...original.techStack],
+            name: catalogMatch.name,
+            techStack: [...catalogMatch.techStack],
             bullets: cleanBullets
           });
-        } else if (allowDynamic && Array.isArray(proj.techStack) && proj.techStack.length > 0) {
-          // Dynamically proposed project: verify that ALL techStack tools exist in candidate verified skills
+        } else if (Array.isArray(proj.techStack) && proj.techStack.length > 0) {
           const validTechStack = proj.techStack
             .filter(t => !forbidden.some(f => f.length > 2 && t.toLowerCase().includes(f)))
             .filter(t => verifiedMasterList.some(v => v === t.toLowerCase() || t.toLowerCase().includes(v) || v.includes(t.toLowerCase())));
-
-          // Sanitize dynamic bullets: remove bullets referencing critical gaps
-          const cleanBullets = proj.bullets.filter(b => {
-            for (const badSkill of forbidden) {
-              if (this.isSkillInText(b, badSkill)) {
-                return false;
-              }
-            }
-            return true;
-          });
-
+          const cleanBullets = proj.bullets.slice(0, 2).filter(b =>
+            b && !/Accomplished\s+.*?\s+as measured by/i.test(b) &&
+            !forbidden.some(bad => this.isSkillInText(b, bad))
+          );
           if (validTechStack.length >= 2 && cleanBullets.length > 0) {
-            console.log(`✨ [Integrity Guard] Verified dynamic project accepted: "${proj.name}" (Tech: ${validTechStack.join(', ')})`);
             selectedProjects.push({
               name: proj.name.trim(),
               techStack: validTechStack,
@@ -761,31 +813,25 @@ OUTPUT JSON SCHEMA:
     }
 
     if (selectedProjects.length === 0) {
-      const cvTailor = require('./cvTailor');
       const targetJob = job || matchAnalysis?.job || {};
       const targetKws = matchAnalysis?.skills?.required?.verified?.map(s => s.name) || [];
       selectedProjects = cvTailor.generateSuggestedProjects(targetJob, targetKws);
     }
 
-    // 0b. Guard Progression Role (must start with "Junior", max 5 words, no forbidden tools)
+    // 0b. Guard Progression Role (FDE-aligned, max 5 words, no forbidden tools, never force "Junior")
     let tailoredProgressionRole = llmOutput.tailoredProgressionRole || '';
     if (tailoredProgressionRole) {
-      // Must start with Junior
-      if (!/^junior\s/i.test(tailoredProgressionRole.trim())) {
-        tailoredProgressionRole = `Junior ${tailoredProgressionRole.trim()}`;
+      tailoredProgressionRole = tailoredProgressionRole.replace(/^junior\s+/i, '').trim();
+      const hasForbiddenInRole = forbidden.some(f => f.length > 3 && this.isSkillInText(tailoredProgressionRole, f));
+      if (hasForbiddenInRole || !tailoredProgressionRole) {
+        tailoredProgressionRole = 'Forward-Deployed AI Engineer';
       }
-      // Must not contain forbidden tools
-      const hasForbidenInRole = forbidden.some(f => f.length > 3 && this.isSkillInText(tailoredProgressionRole, f));
-      if (hasForbidenInRole) {
-        tailoredProgressionRole = 'Junior AI Engineer';
-      }
-      // Sanitize buzzwords
       tailoredProgressionRole = sanitizeBuzzwords(tailoredProgressionRole);
     }
 
     return {
       tailoredTitle,
-      tailoredProgressionRole: tailoredProgressionRole || null,
+      tailoredProgressionRole: tailoredProgressionRole || 'Forward-Deployed AI Engineer',
       tailoredSummary: sanitizeBuzzwords(tailoredSummary),
       tailoredExperienceBullets: tailoredExperienceBullets.map(sanitizeBuzzwords),
       selectedProjects: selectedProjects.map(p => ({
@@ -796,6 +842,124 @@ OUTPUT JSON SCHEMA:
       provider,
       model
     };
+  }
+
+  /**
+   * Audits a Groq-generated CV payload against all quality, honesty, and 1-page discipline rules.
+   */
+  auditDraftQuality(sanitized, masterProfile, matchAnalysis, job) {
+    const issues = [];
+    if (!sanitized) return ['Empty optimization output'];
+
+    const summary = sanitized.tailoredSummary || '';
+    const expBullets = sanitized.tailoredExperienceBullets || [];
+    const projects = sanitized.selectedProjects || [];
+
+    if (!summary || summary.split(/\s+/).filter(Boolean).length > 80) {
+      issues.push('tailoredSummary must be 3 crisp sentences under 80 words total.');
+    }
+    if (!Array.isArray(expBullets) || expBullets.length !== 4) {
+      issues.push('tailoredExperienceBullets must contain exactly 4 bullets for AppEvolve.');
+    }
+    if (!Array.isArray(projects) || projects.length < 3) {
+      issues.push('selectedProjects must include 3 projects from the Verified GitHub Project Catalog.');
+    }
+
+    const expBlob = expBullets.join(' ');
+    if (/0\.9924|2,296|contractnli|145 chunks|0\.8315|91\.67%|hmac-sha256/i.test(expBlob)) {
+      issues.push('Experience bullets must NOT duplicate project benchmark metrics (keep benchmarks in Projects only).');
+    }
+
+    const allText = [summary, ...expBullets, ...projects.flatMap(p => p.bullets || [])].join(' ');
+    if (/Accomplished\s+.*?\s+as measured by/i.test(allText)) {
+      issues.push('Do not use repetitive "Accomplished ... as measured by" phrasing; use varied active verbs.');
+    }
+    if (/0\.42ms|1\.18ms|\b8\/8\b/i.test(allText)) {
+      issues.push('Remove trivial sub-ms I/O metrics (0.42ms/1.18ms) or tiny pass counts (8/8).');
+    }
+    if (/\[.*?metric.*?\]|\[X%?\]/i.test(allText)) {
+      issues.push('Remove bracketed placeholder tokens.');
+    }
+    if (/\b(?:100%|0%)\b/.test(allText) && !/2,296|6 internal|88-100%|recall@1|12 finqa/i.test(allText)) {
+      issues.push('Qualify any 100% or 0% claim with its exact test set size or vector count.');
+    }
+    if (/contractnli|distractor grader/i.test(allText) && !/\bvs\.?|over\b|\bagainst\b|compared to|above\b|33\.33%|58\.33%/i.test(allText)) {
+      issues.push('Include the explicit baseline comparison (e.g., "vs. 33.33% random baseline" or "vs. 58.33% raw cosine") whenever citing ContractNLI or distractor grader accuracy.');
+    }
+
+    // Run full cvValidator against reconstructed CV
+    try {
+      const cvValidator = require('./cvValidator');
+      const cvTailor = require('./cvTailor');
+      const fullCv = {
+        personal: { ...masterProfile.personal, targetTitle: sanitized.tailoredTitle || 'Forward-Deployed AI Engineer' },
+        summary,
+        skills: JSON.parse(JSON.stringify(masterProfile.skills)),
+        experience: [{ ...masterProfile.experience[0], bullets: expBullets }],
+        projects,
+        education: masterProfile.education,
+        certifications: masterProfile.certifications
+      };
+      cvTailor.pruneUnbackedSkills(fullCv);
+      const audit = cvValidator.validate(fullCv);
+      if (!audit.isValid) issues.push(...audit.errors);
+      if (audit.warnings && audit.warnings.length > 0) issues.push(...audit.warnings);
+    } catch (_) {}
+
+    return issues;
+  }
+
+  /**
+   * Multi-pass Groq generation + self-critique refinement loop (max 3 rounds).
+   * Trains Groq to self-correct until all CV quality rules & cvValidator pass.
+   */
+  async optimizeWithGroqCritiqueLoop(masterProfile, job, matchAnalysis, maxAttempts = 3) {
+    let prompt = this.buildPrompt(masterProfile, job, matchAnalysis);
+    let lastSanitized = null;
+    let lastIssues = [];
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const groqResult = await this.callGroq(prompt);
+      const rawResponse = typeof groqResult === 'object' ? groqResult.content : groqResult;
+      const usedModel = typeof groqResult === 'object' ? groqResult.model : this.groqModel;
+      const parsed = this.parseJSONResponse(rawResponse);
+
+      if (!parsed) {
+        if (attempt < maxAttempts) {
+          prompt = {
+            systemPrompt: prompt.systemPrompt,
+            userPrompt: `${prompt.userPrompt}\n\nPREVIOUS ATTEMPT FAILED: Invalid JSON. Return strictly valid JSON with no markdown or extra commentary.`
+          };
+          continue;
+        }
+        return lastSanitized;
+      }
+
+      const sanitized = this.enforceIntegrity(parsed, masterProfile, matchAnalysis, 'groq', usedModel, job);
+      const issues = this.auditDraftQuality(sanitized, masterProfile, matchAnalysis, job);
+      lastSanitized = sanitized;
+      lastIssues = issues;
+
+      if (issues.length === 0) {
+        sanitized.critiqueRounds = attempt;
+        console.log(`✓ [Groq CV Trainer] Passed all quality & validator checks on round ${attempt}/${maxAttempts}!`);
+        return sanitized;
+      }
+
+      console.log(`🔄 [Groq CV Trainer] Round ${attempt}/${maxAttempts} found ${issues.length} issue(s): ${issues.join(' | ')}. Requesting Groq revision...`);
+      if (attempt < maxAttempts) {
+        prompt = {
+          systemPrompt: prompt.systemPrompt,
+          userPrompt: `${prompt.userPrompt}\n\nPREVIOUS DRAFT JSON:\n${JSON.stringify(parsed)}\n\nSELF-CRITIQUE VIOLATIONS TO FIX NOW:\n${issues.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\nFix ALL violations above and return the corrected JSON only.`
+        };
+      }
+    }
+
+    if (lastSanitized) {
+      lastSanitized.critiqueRounds = maxAttempts;
+      lastSanitized.remainingIssues = lastIssues;
+    }
+    return lastSanitized;
   }
 }
 

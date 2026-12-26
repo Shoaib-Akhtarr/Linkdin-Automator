@@ -67,7 +67,13 @@ if (todayApps.length > 0) {
 // 3. ATS Queue
 const atsData = loadJson(ATS_FILE);
 const atsJobs = atsData.jobs || [];
-const atsPending = atsJobs.filter(j => j.status === 'PENDING_APPROVAL');
+const PENDING_STATUSES = new Set([
+  'PENDING_APPROVAL',
+  'auto_queued_for_apply',
+  'approved_queued_for_apply',
+  'alerted_pending_approval'
+]);
+const atsPending = atsJobs.filter(j => PENDING_STATUSES.has(j.status));
 const atsApplied = atsJobs.filter(j => j.status === 'applied');
 
 console.log('\n[🏢 Direct Company ATS Pipeline (Ashby / Greenhouse / Lever)]');

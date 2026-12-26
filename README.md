@@ -37,6 +37,34 @@ Supports **LinkedIn Easy Apply & External Portals**, **Wellfound (AngelList Star
 
 ---
 
+## 💻 Setup on a New Laptop
+
+1. **Install Prerequisites (Windows)**:
+   - [Node.js LTS](https://nodejs.org/)
+   - [Python 3](https://www.python.org/downloads/) (check "Add Python to PATH" during install)
+   - [Git](https://git-scm.com/downloads)
+   - [Google Chrome](https://www.google.com/chrome/)
+
+2. **Clone the Repository**:
+   ```bash
+   git clone https://github.com/Shoaib-Akhtarr/Linkdin-Automator.git
+   cd Linkdin-Automator
+   ```
+
+3. **Run One-Click Setup**:
+   Double-click **`SETUP_NEW_LAPTOP.bat`** (or run `npm install` and copy `.env.example` to `.env`).
+
+4. **Add Your Personal Config & Resume**:
+   - Open `.env` and set your `GROQ_API_KEY` (and optional `EMAIL_USER` / `EMAIL_PASS` / `EMAIL_TO`).
+   - Replace `assets/resume.pdf` and `assets/resume.txt` with your own resume.
+   - Update `config/profile.json` and `config/settings.json` with your details, target roles, and Chrome profile name (or configure them from the Dashboard UI).
+
+5. **Launch & Sign In**:
+   - Double-click **`FIX_AND_START.bat`** (or **`START_DESKTOP_APP.bat`** for the standalone Electron app).
+   - Sign in to LinkedIn and Wellfound in the opened Chrome window, then start applying from **[http://localhost:3000](http://localhost:3000)**.
+
+---
+
 ## 🚀 Quick Start Guide
 
 ### 🌟 Daily Master Command (Recommended)

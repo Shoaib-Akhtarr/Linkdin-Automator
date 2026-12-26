@@ -8,6 +8,7 @@ const tracker = require('./tracker');
 const semanticResolver = require('./semanticResolver');
 const groqAdvisor = require('./groqAdvisor');
 const internalAgentSystem = require('./internalAgentSystem');
+const autoLoginEngine = require('./autoLoginEngine');
 
 class ExternalApplyEngine {
   constructor(browserBridge) {
@@ -133,8 +134,14 @@ class ExternalApplyEngine {
       const hasWorkdayWizard = (await page.$('[data-automation-id="bottom-navigation-next-button"], [data-automation-id="bottom-navigation-submit-button"]').catch(() => null)) !== null;
       const hasSubmitBtn = (await page.$('button[type="submit"], input[type="submit"], button:has-text("Submit application"), button:has-text("Submit Application")').catch(() => null)) !== null;
 
+      // Google Forms, Typeform, or custom form detection
+      const isGoogleForm = currentUrl.includes('docs.google.com/forms') || currentUrl.includes('forms.gle');
+      const isTypeform = currentUrl.includes('typeform.com') || currentUrl.includes('tally.so');
+      const hasFormElements = (await page.$('form input[type="text"], form textarea, div[role="listitem"] input, div[role="form"]').catch(() => null)) !== null;
+
       const domDetected = (hasFileInput && (hasNameInput || hasEmailInput)) || 
                           (hasNameInput && hasEmailInput && hasSubmitBtn) ||
+                          ((isGoogleForm || isTypeform) && hasFormElements) ||
                           hasWorkdayWizard;
       if (domDetected) return true;
 
@@ -166,6 +173,10 @@ class ExternalApplyEngine {
     const preFlight = tracker.evaluatePreFlightClass(jobInfo);
 
     if (preFlight.action === 'SKIP') {
+      if (preFlight.class === 'COMPANY_DAILY_CAP') {
+        update(`🛡️ Golden Rule: Already applied to "${jobInfo.company}" today. Skipping.`);
+        return { status: 'skipped', code: 'CODE_GOLDEN_RULE_COMPANY_ONCE_PER_DAY', reason: 'Golden Rule: max 1 application per company per day' };
+      }
       if (preFlight.class === 'DONE' && !options.force) {
         update(`⏭️ Pre-flight: Already applied within 90d. Skipping.`);
         return { status: 'skipped', code: 'CODE_PREFLIGHT_ALREADY_APPLIED', reason: 'Already applied' };
@@ -199,6 +210,19 @@ class ExternalApplyEngine {
         // 1. Locate and click external apply button on LinkedIn
         const applyBtn = await this.findApplyButton(linkedInPage);
         if (!applyBtn) {
+          // Check if post description contains direct email or alternate apply URL (Pillar 1)
+          const desc = jobInfo.description || '';
+          const emailMatch = desc.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+          if (emailMatch) {
+            update(`✉️ LinkedIn page has no Apply button, but detected hiring contact: ${emailMatch[0]}. Transitioning to Founder Outreach.`);
+            jobInfo.contactEmail = emailMatch[0];
+            this.recordOutcome(jobInfo, 'outreach_only', { code: 'CODE_DIRECT_EMAIL_AVAILABLE', message: `Direct email required: ${emailMatch[0]}` }, options);
+            return {
+              status: 'outreach_only',
+              code: 'CODE_DIRECT_EMAIL_AVAILABLE',
+              message: `This role accepts applications directly via hiring email (${emailMatch[0]}) rather than an on-site button. Ready-to-send Laszlo Bock outreach note has been generated.`
+            };
+          }
           this.recordOutcome(jobInfo, 'FAILED_PORTAL_UNREACHABLE', { code: 'CODE_NO_APPLY_BUTTON', message: 'No apply button on LinkedIn' }, options);
           return { status: 'failed', code: 'CODE_NO_APPLY_BUTTON', message: 'No external Apply button found on LinkedIn.' };
         }
@@ -266,7 +290,9 @@ class ExternalApplyEngine {
       await this.dismissCookieOverlays(externalPage);
 
       const targetUrl = externalPage.url();
-      jobInfo.url = targetUrl;
+      if (!jobInfo.url || /ashbyhq\.com|greenhouse\.io|lever\.co|workable\.com|smartrecruiters\.com|bamboohr\.com/i.test(targetUrl)) {
+        jobInfo.url = targetUrl;
+      }
       update(`✓ External career page loaded: ${targetUrl.slice(0, 80)}...`);
 
       // 1. Direct Open ATS Dynamic Loading (Ashby, Greenhouse, Lever, Workable, SmartRecruiters, BambooHR)
@@ -283,34 +309,81 @@ class ExternalApplyEngine {
       // Check if Job Description page with internal "Apply" button
       let isDirectForm = await this.areFormFieldsDirectlyOpen(externalPage);
       if (!isDirectForm) {
-        const internalApplyBtn = await externalPage.$(
-          'a[data-automation-id="adventureButton"], button[data-automation-id="adventureButton"], a:has-text("Apply for this job"), a:has-text("Apply Now"), button:has-text("Apply for this job"), button:has-text("Apply Now"), a:has-text("Apply"), button:has-text("Apply")'
-        ).catch(() => null);
+        // TIER 1: Check embedded frames & shadow DOMs for ATS widgets
+        try {
+          const frames = externalPage.frames();
+          for (const frame of frames) {
+            const rawFrameUrl = frame.url() || '';
+            const frameUrl = rawFrameUrl.toLowerCase();
+            if (/greenhouse\.io|ashbyhq\.com|lever\.co|typeform\.com|workable\.com|bamboohr\.com/i.test(frameUrl)) {
+              update(`🎯 [Tier 1 Frame Detector] Discovered embedded ATS widget iframe: ${frameUrl.slice(0, 60)}...`);
+              const frameHasInputs = (await frame.$('input[type="file"], input[name*="name" i], input[type="email"]').catch(() => null)) !== null;
+              if (frameHasInputs) {
+                update('⚡ [Tier 1] Embedded iframe form fields active! Navigating directly to ATS embed...');
+                if (/^https?:\/\//i.test(rawFrameUrl)) {
+                  await externalPage.goto(rawFrameUrl, { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+                  await this.bridge.humanDelay(1500, 2500);
+                }
+                isDirectForm = await this.areFormFieldsDirectlyOpen(externalPage);
+                if (!isDirectForm) isDirectForm = true;
+                break;
+              }
+            }
+          }
+        } catch (_) {}
 
-        if (internalApplyBtn && await internalApplyBtn.isVisible().catch(() => false)) {
-          update('Clicking internal career page "Apply Now" button...');
-          await internalApplyBtn.click({ force: true }).catch(() => {});
-          await this.bridge.humanDelay(2000, 3500);
-          await this.dismissCookieOverlays(externalPage);
+        // TIER 2 & 3: Standard CTA Click & Semantic Accessibility Resolver (only if Tier 1 didn't resolve a form)
+        if (!isDirectForm) {
+          const internalApplyBtn = await externalPage.$(
+            'a[data-automation-id="adventureButton"], button[data-automation-id="adventureButton"], a:has-text("Apply for this job"), a:has-text("Apply Now"), button:has-text("Apply for this job"), button:has-text("Apply Now"), a:has-text("Apply"), button:has-text("Apply")'
+          ).catch(() => null);
 
-          // Workday sub-options check: "Autofill with Resume" or "Apply Manually"
-          const wdAutofill = await externalPage.$('a[data-automation-id="autofillWithResume"], [data-automation-id="applyWithResume"], a:has-text("Autofill with Resume")').catch(() => null);
-          const wdManual = await externalPage.$('a[data-automation-id="applyManually"], a:has-text("Apply Manually")').catch(() => null);
-          if (wdAutofill && await wdAutofill.isVisible().catch(() => false)) {
-            update('Selecting Workday "Autofill with Resume"...');
-            await wdAutofill.click({ force: true }).catch(() => {});
+          if (internalApplyBtn && await internalApplyBtn.isVisible().catch(() => false)) {
+            update('Clicking internal career page "Apply Now" button...');
+            await internalApplyBtn.click({ force: true }).catch(() => {});
             await this.bridge.humanDelay(2000, 3500);
-          } else if (wdManual && await wdManual.isVisible().catch(() => false)) {
-            update('Selecting Workday "Apply Manually"...');
-            await wdManual.click({ force: true }).catch(() => {});
-            await this.bridge.humanDelay(2000, 3500);
+            await this.dismissCookieOverlays(externalPage);
+
+            // Workday sub-options check: "Autofill with Resume" or "Apply Manually"
+            const wdAutofill = await externalPage.$('a[data-automation-id="autofillWithResume"], [data-automation-id="applyWithResume"], a:has-text("Autofill with Resume")').catch(() => null);
+            const wdManual = await externalPage.$('a[data-automation-id="applyManually"], a:has-text("Apply Manually")').catch(() => null);
+            if (wdAutofill && await wdAutofill.isVisible().catch(() => false)) {
+              update('Selecting Workday "Autofill with Resume"...');
+              await wdAutofill.click({ force: true }).catch(() => {});
+              await this.bridge.humanDelay(2000, 3500);
+            } else if (wdManual && await wdManual.isVisible().catch(() => false)) {
+              update('Selecting Workday "Apply Manually"...');
+              await wdManual.click({ force: true }).catch(() => {});
+              await this.bridge.humanDelay(2000, 3500);
+            }
+          } else {
+            // If no standard button was visible, invoke Accessibility Tree (Tier 3)
+            const semanticBtn = await semanticResolver.resolveApplyButton(externalPage).catch(() => null);
+            if (semanticBtn) {
+              update('🌲 [Tier 3] Triggered application via Accessibility Tree semantic control!');
+              await semanticBtn.click({ force: true }).catch(() => {});
+              await this.bridge.humanDelay(2000, 3500);
+            }
           }
         }
       }
 
       // Check if reachable
       const pageTitle = await externalPage.title().catch(() => '');
-      if (pageTitle.includes('404') || pageTitle.includes('Not Found') || pageTitle.includes('Page Unavailable')) {
+      if (pageTitle.includes('404') || pageTitle.includes('Not Found') || pageTitle.includes('Page Unavailable') || pageTitle.includes('Error')) {
+        // Fallback: If 404/Not Found, check if description has direct hiring email or recruiter note
+        const desc = jobInfo.description || '';
+        const emailMatch = desc.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        if (emailMatch) {
+          update(`✉️ Portal returned 404, but direct contact was found in listing: ${emailMatch[0]}. Switching to Founder Outreach.`);
+          jobInfo.contactEmail = emailMatch[0];
+          this.recordOutcome(jobInfo, 'outreach_only', { code: 'CODE_PORTAL_404_EMAIL_FALLBACK', message: `Portal 404, direct email available: ${emailMatch[0]}` }, options);
+          return {
+            status: 'outreach_only',
+            code: 'CODE_PORTAL_404_EMAIL_FALLBACK',
+            message: `Portal returned 404 (listing expired), but direct hiring email is available (${emailMatch[0]}). Laszlo Bock outreach note is ready.`
+          };
+        }
         this.recordOutcome(jobInfo, 'FAILED_PORTAL_UNREACHABLE', { code: 'CODE_PORTAL_UNREACHABLE', message: 'Portal returned 404' }, options);
         return { status: 'failed', code: 'CODE_PORTAL_UNREACHABLE', message: 'Portal returned 404.' };
       }
@@ -358,6 +431,19 @@ class ExternalApplyEngine {
           this.recordOutcome(jobInfo, 'FAILED_PORTAL_UNREACHABLE', { code: 'CODE_JOB_CLOSED', message: 'Job posting closed' }, options);
           return { status: 'skipped', code: 'CODE_JOB_CLOSED', message: 'Job posting closed' };
         }
+        // Try clicking any "Apply for this job" or "Apply Now" CTA button to reveal/mount the form
+        const applyCta = await externalPage.$(
+          'a:has-text("Apply for this job"), button:has-text("Apply for this job"), a:has-text("Apply Now"), button:has-text("Apply Now"), [data-qa="apply-button"], [data-testid="apply-button"]'
+        ).catch(() => null);
+        if (applyCta && await applyCta.isVisible().catch(() => false)) {
+          update('✓ Clicking "Apply" CTA to mount application form...');
+          await applyCta.click({ force: true }).catch(() => {});
+          await this.bridge.humanDelay(2500, 4000);
+          if (await this.areFormFieldsDirectlyOpen(externalPage)) {
+            return await this.executeStage3And4(externalPage, jobInfo, update, options);
+          }
+        }
+
         // Try waiting one more time for slow SPA render
         update('⏳ Re-checking dynamic ATS form mount...');
         await this.bridge.humanDelay(3000, 5000);
@@ -370,9 +456,57 @@ class ExternalApplyEngine {
       }
 
       // Check if real authentication gate exists (Password input or Login/SSO buttons)
-      const hasAuthGate = (await externalPage.$('input[type="password"], [data-automation-id="signInSubmitButton"], button:has-text("Sign In"), a:has-text("Sign In"), button:has-text("Log In"), a:has-text("Log In")').catch(() => null)) !== null;
+      const hasAuthGate = (await externalPage.$('input[type="password"], [data-automation-id="signInSubmitButton"], button:has-text("Sign In"), a:has-text("Sign In"), button:has-text("Log In"), a:has-text("Log In"), button:has-text("Continue with Google"), button:has-text("Continue with LinkedIn"), button:has-text("Sign Up"), a:has-text("Sign Up")').catch(() => null)) !== null;
 
       if (!hasAuthGate) {
+        update('🕷️ [Local Site Deep-Crawler] Scanning page for embedded ATS portals, application CTAs, or careers paths...');
+        const localSiteCrawler = require('./localSiteCrawler');
+        const crawlRes = await localSiteCrawler.resolvePortalOrForm(externalPage, jobInfo, update);
+        if (crawlRes && crawlRes.resolved) {
+          if (crawlRes.navigated) {
+            update(`🚀 [Deep Crawler] Navigated to application portal: ${externalPage.url()}`);
+            await this.bridge.humanDelay(2000, 3500);
+            await this.dismissCookieOverlays(externalPage);
+          }
+          if (await this.areFormFieldsDirectlyOpen(externalPage)) {
+            update('✓ [Deep Crawler] Application form fields resolved! Transitioning to Stage 3...');
+            return await this.executeStage3And4(externalPage, jobInfo, update, options);
+          }
+          // Re-check for Auth Gate after crawling navigation
+          const postCrawlAuthGate = (await externalPage.$('input[type="password"], [data-automation-id="signInSubmitButton"], button:has-text("Sign In"), a:has-text("Sign In"), button:has-text("Log In"), a:has-text("Log In"), button:has-text("Continue with Google"), button:has-text("Continue with LinkedIn"), button:has-text("Sign Up"), a:has-text("Sign Up")').catch(() => null)) !== null;
+          if (postCrawlAuthGate) {
+            update('🔐 [Deep Crawler] Application portal gated by authentication / signup. Entering Stage 2 Auth...');
+            const authResult = await this.executeStage2Auth(externalPage, jobInfo, update, options);
+            if (authResult?.status === 'auth_challenge_required' || authResult?.status === 'waiting_user_auth') {
+              return authResult;
+            }
+            if (await this.areFormFieldsDirectlyOpen(externalPage)) {
+              return await this.executeStage3And4(externalPage, jobInfo, update, options);
+            }
+          }
+        } else if (crawlRes && crawlRes.isOutreachOnly && crawlRes.email) {
+          update(`✉️ [Deep Crawler] Local page specifies direct founder outreach: ${crawlRes.email}`);
+          return { status: 'outreach_only', message: `Founder email: ${crawlRes.email}` };
+        }
+
+        update('🤖 Triggering Multi-Agent Recovery Swarm: Asking Groq to inspect page and plan how to apply at all costs...');
+        const multiAgentRecovery = require('./multiAgentRecovery');
+        const recoveryResult = await multiAgentRecovery.attemptRecovery({
+          page: externalPage,
+          jobInfo,
+          error: 'No open application form or authentication gate detected on career portal',
+          onUpdate: update
+        });
+
+        if (recoveryResult && recoveryResult.resolved) {
+          update('✓ Multi-Agent Recovery succeeded in unblocking page! Checking form fields...');
+          if (await this.areFormFieldsDirectlyOpen(externalPage)) {
+            return await this.executeStage3And4(externalPage, jobInfo, update, options);
+          }
+        } else if (recoveryResult && recoveryResult.status === 'outreach_only') {
+          return { status: 'outreach_only', message: recoveryResult.message };
+        }
+
         update('❌ No open application form or authentication gate detected on career portal.');
         this.recordOutcome(jobInfo, 'FAILED_PORTAL_UNREACHABLE', { code: 'CODE_NO_FORM_OR_AUTH_GATE', message: 'No open application form or authentication gate detected on career portal' }, options);
         return { status: 'failed', code: 'CODE_NO_FORM_OR_AUTH_GATE', message: 'No open application form or authentication gate detected on career portal' };
@@ -392,6 +526,20 @@ class ExternalApplyEngine {
 
     } catch (err) {
       update(`❌ External Apply Pipeline Exception: ${err.message}`);
+      const multiAgentRecovery = require('./multiAgentRecovery');
+      const recoveryResult = await multiAgentRecovery.attemptRecovery({
+        page: externalPage,
+        jobInfo,
+        error: err.message,
+        onUpdate: update
+      }).catch(() => null);
+
+      if (recoveryResult && recoveryResult.resolved) {
+        return await this.executeStage3And4(externalPage, jobInfo, update, options);
+      } else if (recoveryResult && recoveryResult.status === 'outreach_only') {
+        return { status: 'outreach_only', message: recoveryResult.message };
+      }
+
       this.recordOutcome(jobInfo, 'FAILED_PORTAL_UNREACHABLE', { code: 'CODE_PIPELINE_EXCEPTION', message: err.message }, options);
       return { status: 'failed', code: 'CODE_PIPELINE_EXCEPTION', message: err.message };
     }
@@ -399,6 +547,45 @@ class ExternalApplyEngine {
 
   /**
    * Stage 2: Authentication, Vault 2PC, Social OAuth & 2FA
+   */
+  async promptInteractiveAuthRecovery(page, jobInfo, update, options, reasonText) {
+    if (options._interactiveLoginAttempted || options.allowInteractiveLogin === false) {
+      return false;
+    }
+    options._interactiveLoginAttempted = true;
+    const currentUrl = (page && !page.isClosed() && page.url() && page.url() !== 'about:blank')
+      ? page.url()
+      : (jobInfo.url || '');
+    const domain = vaultManager.getTenantKey(currentUrl);
+    const msg = reasonText || `Login required on ${domain} while applying to "${jobInfo.title || 'role'}" at "${jobInfo.company || 'company'}". Please log in inside the opened real Chrome window — your credentials will be saved automatically.`;
+
+    update(`🔐 [Interactive Login] ${msg}`);
+    const loginRes = await autoLoginEngine.promptInteractiveLogin({
+      platform: jobInfo.platform || 'external',
+      url: currentUrl,
+      job: jobInfo,
+      message: msg,
+      targetPage: page
+    });
+
+    if (loginRes && loginRes.status === 'logged_in') {
+      update('✓ Login confirmed & credentials saved! Resuming application...');
+      try {
+        const resumeUrl = jobInfo.url || currentUrl;
+        if (resumeUrl && page && !page.isClosed()) {
+          await page.goto(resumeUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+          await this.bridge.humanDelay(1500, 2500);
+          await this.dismissCookieOverlays(page);
+        }
+      } catch (_) {}
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * Stage 2: Authentication & 2FA Gatekeeper Pipeline
    */
   async executeStage2Auth(page, jobInfo, update, options) {
     const targetUrl = (page.url() && page.url() !== 'about:blank') ? page.url() : (jobInfo.url || '');
@@ -408,9 +595,21 @@ class ExternalApplyEngine {
     const isSSOOnly = (await page.$('a:has-text("Company Single Sign-On"), button:has-text("Sign in with SSO"), a:has-text("Sign in with SSO")').catch(() => null)) !== null &&
                       (await page.$('input[type="password"]').catch(() => null)) === null;
     if (isSSOOnly) {
-      update('🏢 Enterprise SSO/SAML-only portal detected. Queued for candidate manual login.');
-      this.recordOutcome(jobInfo, 'BLOCKED_SSO_ONLY', { code: 'CODE_AUTH_SSO_SAML_ONLY' }, options);
-      return { status: 'blocked', code: 'CODE_AUTH_SSO_SAML_ONLY', tenant: tenantOrigin };
+      const recovered = await this.promptInteractiveAuthRecovery(
+        page,
+        jobInfo,
+        update,
+        options,
+        `Enterprise SSO login required on ${tenantOrigin} for "${jobInfo.title}" at "${jobInfo.company}". Please sign in using the opened Chrome window.`
+      );
+      if (recovered && await this.areFormFieldsDirectlyOpen(page)) {
+        return { status: 'authenticated' };
+      }
+      if (!recovered) {
+        update('🏢 Enterprise SSO/SAML-only portal detected. Queued for candidate manual login.');
+        this.recordOutcome(jobInfo, 'BLOCKED_SSO_ONLY', { code: 'CODE_AUTH_SSO_SAML_ONLY' }, options);
+        return { status: 'blocked', code: 'CODE_AUTH_SSO_SAML_ONLY', tenant: tenantOrigin };
+      }
     }
 
     // 2. Check for Social OAuth (LinkedIn / Google)
@@ -432,8 +631,20 @@ class ExternalApplyEngine {
       const hasPasswordForm = (await page.$('input[type="password"]').catch(() => null)) !== null;
       const isAuthCleared = !(await page.$('button:has-text("Sign in with LinkedIn"), button:has-text("Log In")').catch(() => null));
       if (!isAuthCleared && !hasPasswordForm) {
-        this.recordOutcome(jobInfo, 'FAILED_OAUTH_NO_FALLBACK', { code: 'CODE_OAUTH_FAILED_NO_FALLBACK' }, options);
-        return { status: 'failed', code: 'CODE_OAUTH_FAILED_NO_FALLBACK' };
+        const recovered = await this.promptInteractiveAuthRecovery(
+          page,
+          jobInfo,
+          update,
+          options,
+          `Login required on ${tenantOrigin} for "${jobInfo.title}" at "${jobInfo.company}". Please sign in using the opened Chrome window.`
+        );
+        if (recovered && await this.areFormFieldsDirectlyOpen(page)) {
+          return { status: 'authenticated' };
+        }
+        if (!recovered) {
+          this.recordOutcome(jobInfo, 'FAILED_OAUTH_NO_FALLBACK', { code: 'CODE_OAUTH_FAILED_NO_FALLBACK' }, options);
+          return { status: 'failed', code: 'CODE_OAUTH_FAILED_NO_FALLBACK' };
+        }
       }
     }
 
@@ -452,98 +663,172 @@ class ExternalApplyEngine {
 
       // Post Sign-in CAPTCHA
       if (await this.isInteractiveCaptchaVisible(page)) {
-        this.recordOutcome(jobInfo, 'BLOCKED_CAPTCHA', { stage: 'signin', code: 'CODE_CAPTCHA_SIGNIN_BLOCK' }, options);
-        return { status: 'blocked', code: 'CODE_CAPTCHA_SIGNIN_BLOCK', stage: 'signin' };
+        const recovered = await this.promptInteractiveAuthRecovery(
+          page,
+          jobInfo,
+          update,
+          options,
+          `Login verification required on ${tenantOrigin}. Please log in inside the opened Chrome window.`
+        );
+        if (recovered && await this.areFormFieldsDirectlyOpen(page)) {
+          return { status: 'authenticated' };
+        }
+        if (!recovered) {
+          this.recordOutcome(jobInfo, 'BLOCKED_CAPTCHA', { stage: 'signin', code: 'CODE_CAPTCHA_SIGNIN_BLOCK' }, options);
+          return { status: 'blocked', code: 'CODE_CAPTCHA_SIGNIN_BLOCK', stage: 'signin' };
+        }
       }
 
       // Check if sign-in failed
       const hasBadCredsError = (await page.$('div:has-text("Invalid user name or password"), div:has-text("Account locked"), div:has-text("Incorrect email or password")').catch(() => null)) !== null;
       if (hasBadCredsError) {
-        this.recordOutcome(jobInfo, 'FAILED_CREDENTIALS_REJECTED', { code: 'CODE_VAULT_CREDENTIALS_REJECTED' }, options);
-        return { status: 'failed', code: 'CODE_VAULT_CREDENTIALS_REJECTED' };
+        const recovered = await this.promptInteractiveAuthRecovery(
+          page,
+          jobInfo,
+          update,
+          options,
+          `Saved credentials were rejected on ${tenantOrigin}. Please log in inside the opened Chrome window to update saved credentials.`
+        );
+        if (recovered && await this.areFormFieldsDirectlyOpen(page)) {
+          return { status: 'authenticated' };
+        }
+        if (!recovered) {
+          this.recordOutcome(jobInfo, 'FAILED_CREDENTIALS_REJECTED', { code: 'CODE_VAULT_CREDENTIALS_REJECTED' }, options);
+          return { status: 'failed', code: 'CODE_VAULT_CREDENTIALS_REJECTED' };
+        }
       }
     } else if (hasPasswordForm) {
-      // Registration with Two-Phase Commit (2PC)
-      const candidateEmail = this.getCandidateEmail();
-      const compliantPassword = vaultManager.generateCompliantPassword();
+      const createAccTab = await page.$('a[data-automation-id="createAccountLink"], a:has-text("Create Account"), button:has-text("Create Account"), a:has-text("Register"), button:has-text("Register"), a:has-text("Sign up"), button:has-text("Sign up"), a:has-text("Sign Up"), button:has-text("Sign Up")');
+      const isPureSignInPage = !createAccTab && !(await page.$('button:has-text("Create Account"), button:has-text("Register"), button:has-text("Sign Up")').catch(() => null));
 
-      update(`📝 No credentials in vault for "${tenantOrigin}". Phase 1 (2PC): Writing PENDING credentials to encrypted vault...`);
-      vaultManager.savePendingCredentials(targetUrl, { email: candidateEmail, password: compliantPassword });
-
-      const createAccTab = await page.$('a[data-automation-id="createAccountLink"], a:has-text("Create Account"), button:has-text("Create Account"), a:has-text("Register"), button:has-text("Register")');
-      if (createAccTab) {
-        await createAccTab.click().catch(() => {});
-        await this.bridge.humanDelay(1500, 2500);
-      }
-
-      await this.safeType(page, 'input[data-automation-id="email"], input[type="email"], input[name*="email" i]', candidateEmail);
-      const pwds = await page.$$('input[type="password"]');
-      for (const pInput of pwds) {
-        await pInput.fill(compliantPassword).catch(() => {});
-        await this.bridge.humanDelay(150, 250);
-      }
-
-      // Accept terms checkboxes
-      const termsCheck = await page.$('input[data-automation-id="createAccountCheckbox"], input[type="checkbox"]');
-      if (termsCheck && !(await termsCheck.isChecked().catch(() => true))) {
-        await termsCheck.check().catch(() => {});
-      }
-
-      const regSubmit = await page.$('button[data-automation-id="createAccountSubmitButton"], button[type="submit"], input[type="submit"], button:has-text("Create Account"), button:has-text("Register")');
-      if (regSubmit) await regSubmit.click({ force: true }).catch(() => {});
-      await this.bridge.humanDelay(3000, 5000);
-
-      // Post Register CAPTCHA
-      if (await this.isInteractiveCaptchaVisible(page)) {
-        this.recordOutcome(jobInfo, 'BLOCKED_CAPTCHA', { stage: 'register', code: 'CODE_CAPTCHA_REGISTER_BLOCK' }, options);
-        return { status: 'blocked', code: 'CODE_CAPTCHA_REGISTER_BLOCK', stage: 'register' };
-      }
-
-      // Check if registration succeeded or email already registered
-      const emailExists = (await page.$('div:has-text("already exists"), div:has-text("already registered"), div:has-text("account with this email")').catch(() => null)) !== null;
-      if (emailExists) {
-        update('⚠️ Email already registered on portal. Attempting Master Password Sign-In...');
-        const masterPwd = this.getMasterPassword();
-        if (masterPwd) {
-          const loginTab = await page.$('a:has-text("Sign In"), button:has-text("Sign In"), a:has-text("Log In")');
-          if (loginTab) await loginTab.click().catch(() => {});
-          await this.bridge.humanDelay(1500, 2500);
-
-          await this.safeType(page, 'input[type="email"], input[name*="email" i]', candidateEmail);
-          await this.safeType(page, 'input[type="password"]', masterPwd);
-          const sBtn = await page.$('button[type="submit"], input[type="submit"], button:has-text("Sign In")');
-          if (sBtn) await sBtn.click({ force: true }).catch(() => {});
-          await this.bridge.humanDelay(3000, 4500);
-
-          if (await this.isInteractiveCaptchaVisible(page)) {
-            this.recordOutcome(jobInfo, 'BLOCKED_CAPTCHA', { stage: 'master', code: 'CODE_CAPTCHA_MASTER_BLOCK' }, options);
-            return { status: 'blocked', code: 'CODE_CAPTCHA_MASTER_BLOCK', stage: 'master' };
-          }
-
-          const masterSuccess = (await page.$('div:has-text("Invalid user name or password")').catch(() => null)) === null;
-          if (masterSuccess) {
-            update('✓ Master password authenticated successfully. Phase 2 (2PC): Committing credentials to vault.');
-            vaultManager.savePendingCredentials(targetUrl, { email: candidateEmail, password: masterPwd });
-            vaultManager.commitCredentials(targetUrl);
-          } else {
-            this.recordOutcome(jobInfo, 'FAILED_MASTER_PASSWORD_REJECTED', { code: 'CODE_MASTER_PASSWORD_REJECTED' }, options);
-            return { status: 'failed', code: 'CODE_MASTER_PASSWORD_REJECTED' };
-          }
-        } else {
-          this.recordOutcome(jobInfo, 'FAILED_REG_POLICY', { code: 'CODE_ACCOUNT_EXISTS_NO_CREDENTIALS' }, options);
-          return { status: 'failed', code: 'CODE_ACCOUNT_EXISTS_NO_CREDENTIALS' };
+      if (isPureSignInPage) {
+        const recovered = await this.promptInteractiveAuthRecovery(
+          page,
+          jobInfo,
+          update,
+          options,
+          `Login required on ${tenantOrigin} for "${jobInfo.title}" at "${jobInfo.company}". Please sign in using the opened Chrome window — your credentials will be saved.`
+        );
+        if (recovered && await this.areFormFieldsDirectlyOpen(page)) {
+          return { status: 'authenticated' };
+        }
+        if (!recovered) {
+          this.recordOutcome(jobInfo, 'FAILED_CREDENTIALS_REJECTED', { code: 'CODE_USER_LOGIN_REQUIRED' }, options);
+          return { status: 'needs_user_login', code: 'CODE_USER_LOGIN_REQUIRED' };
         }
       } else {
-        update('✓ Registration submitted. Phase 2 (2PC): Committing credentials to vault.');
-        vaultManager.commitCredentials(targetUrl);
-      }
+        // Registration with Two-Phase Commit (2PC)
+        const candidateEmail = this.getCandidateEmail();
+        const compliantPassword = vaultManager.generateCompliantPassword();
 
-      // Check Post-Reg Activation Barrier
-      const activationRequired = (await page.$('div:has-text("activate your account"), div:has-text("verify your email"), div:has-text("verification link sent")').catch(() => null)) !== null;
-      if (activationRequired) {
-        update('📧 Email activation barrier active. Queued for candidate verification.');
-        this.recordOutcome(jobInfo, 'BLOCKED_ACTIVATION_PENDING', { code: 'CODE_EMAIL_ACTIVATION_REQUIRED' }, options);
-        return { status: 'blocked', code: 'CODE_EMAIL_ACTIVATION_REQUIRED' };
+        update(`📝 No credentials in vault for "${tenantOrigin}". Phase 1 (2PC): Writing PENDING credentials to encrypted vault...`);
+        vaultManager.savePendingCredentials(targetUrl, { email: candidateEmail, password: compliantPassword });
+
+        if (createAccTab) {
+          await createAccTab.click().catch(() => {});
+          await this.bridge.humanDelay(1500, 2500);
+        }
+
+        // 1. Fill First Name & Last Name & Full Name if present
+        await this.safeType(page, 'input[data-automation-id*="firstName"], input[name*="first" i], input[id*="first" i], input[placeholder*="first" i]', 'SHOAIB');
+        await this.safeType(page, 'input[data-automation-id*="lastName"], input[name*="last" i], input[id*="last" i], input[placeholder*="last" i]', 'AKHTAR');
+        
+        // 2. Fill Username / YC ID if present
+        await this.safeType(page, 'input[id="ycid-input"], input[name="username" i], input[name*="user" i]', 'shoaib_akhtar_ai');
+
+        // 3. Fill Email
+        await this.safeType(page, 'input[data-automation-id="email"], input[type="email"], input[name*="email" i]', candidateEmail);
+        
+        // 4. Fill Password & Confirm Password
+        const pwds = await page.$$('input[type="password"]');
+        for (const pInput of pwds) {
+          await pInput.fill(compliantPassword).catch(() => {});
+          await this.bridge.humanDelay(150, 250);
+        }
+
+        // 5. Accept terms checkboxes
+        const termsCheck = await page.$('input[data-automation-id="createAccountCheckbox"], input[type="checkbox"]');
+        if (termsCheck && !(await termsCheck.isChecked().catch(() => true))) {
+          await termsCheck.check().catch(() => {});
+        }
+
+        // 6. Submit Registration
+        const regSubmit = await page.$('button[data-automation-id="createAccountSubmitButton"], button[type="submit"], input[type="submit"], button:has-text("Create Account"), button:has-text("Register"), button:has-text("Sign up"), button:has-text("Sign Up")');
+        if (regSubmit) await regSubmit.click({ force: true }).catch(() => {});
+        await this.bridge.humanDelay(3000, 5000);
+
+        // Post Register CAPTCHA
+        if (await this.isInteractiveCaptchaVisible(page)) {
+          const recovered = await this.promptInteractiveAuthRecovery(
+            page,
+            jobInfo,
+            update,
+            options,
+            `Please complete login/verification on ${tenantOrigin} in the opened Chrome window.`
+          );
+          if (recovered && await this.areFormFieldsDirectlyOpen(page)) {
+            return { status: 'authenticated' };
+          }
+          if (!recovered) {
+            this.recordOutcome(jobInfo, 'BLOCKED_CAPTCHA', { stage: 'register', code: 'CODE_CAPTCHA_REGISTER_BLOCK' }, options);
+            return { status: 'blocked', code: 'CODE_CAPTCHA_REGISTER_BLOCK', stage: 'register' };
+          }
+        }
+
+        // Check if registration succeeded or email already registered
+        const emailExists = (await page.$('div:has-text("already exists"), div:has-text("already registered"), div:has-text("account with this email")').catch(() => null)) !== null;
+        if (emailExists) {
+          update('⚠️ Email already registered on portal. Attempting Master Password Sign-In...');
+          const masterPwd = this.getMasterPassword();
+          let signedInWithMaster = false;
+          if (masterPwd) {
+            const loginTab = await page.$('a:has-text("Sign In"), button:has-text("Sign In"), a:has-text("Log In")');
+            if (loginTab) await loginTab.click().catch(() => {});
+            await this.bridge.humanDelay(1500, 2500);
+
+            await this.safeType(page, 'input[type="email"], input[name*="email" i]', candidateEmail);
+            await this.safeType(page, 'input[type="password"]', masterPwd);
+            const sBtn = await page.$('button[type="submit"], input[type="submit"], button:has-text("Sign In")');
+            if (sBtn) await sBtn.click({ force: true }).catch(() => {});
+            await this.bridge.humanDelay(3000, 4500);
+
+            const masterSuccess = !(await this.isInteractiveCaptchaVisible(page)) &&
+              (await page.$('div:has-text("Invalid user name or password")').catch(() => null)) === null;
+            if (masterSuccess) {
+              update('✓ Master password authenticated successfully. Phase 2 (2PC): Committing credentials to vault.');
+              vaultManager.savePendingCredentials(targetUrl, { email: candidateEmail, password: masterPwd });
+              vaultManager.commitCredentials(targetUrl);
+              signedInWithMaster = true;
+            }
+          }
+          if (!signedInWithMaster) {
+            const recovered = await this.promptInteractiveAuthRecovery(
+              page,
+              jobInfo,
+              update,
+              options,
+              `Account exists on ${tenantOrigin}. Please log in inside the opened Chrome window — your credentials will be saved.`
+            );
+            if (recovered && await this.areFormFieldsDirectlyOpen(page)) {
+              return { status: 'authenticated' };
+            }
+            if (!recovered) {
+              this.recordOutcome(jobInfo, 'FAILED_REG_POLICY', { code: 'CODE_ACCOUNT_EXISTS_NO_CREDENTIALS' }, options);
+              return { status: 'failed', code: 'CODE_ACCOUNT_EXISTS_NO_CREDENTIALS' };
+            }
+          }
+        } else {
+          update('✓ Registration submitted. Phase 2 (2PC): Committing credentials to vault.');
+          vaultManager.commitCredentials(targetUrl);
+        }
+
+        // Check Post-Reg Activation Barrier
+        const activationRequired = (await page.$('div:has-text("activate your account"), div:has-text("verify your email"), div:has-text("verification link sent")').catch(() => null)) !== null;
+        if (activationRequired) {
+          update('📧 Email activation barrier active. Queued for candidate verification.');
+          this.recordOutcome(jobInfo, 'BLOCKED_ACTIVATION_PENDING', { code: 'CODE_EMAIL_ACTIVATION_REQUIRED' }, options);
+          return { status: 'blocked', code: 'CODE_EMAIL_ACTIVATION_REQUIRED' };
+        }
       }
     }
 
@@ -553,8 +838,20 @@ class ExternalApplyEngine {
       update('🛡️ 2FA Challenge detected on screen. Resolving 2FA modality...');
       const twoFaResult = await this.resolve2FA(page, targetUrl, update);
       if (twoFaResult.status !== 'verified') {
-        this.recordOutcome(jobInfo, twoFaResult.code, { code: twoFaResult.code, message: twoFaResult.message }, options);
-        return twoFaResult;
+        const recovered = await this.promptInteractiveAuthRecovery(
+          page,
+          jobInfo,
+          update,
+          options,
+          `2FA / Login required on ${tenantOrigin}. Please finish signing in inside the opened Chrome window.`
+        );
+        if (recovered && await this.areFormFieldsDirectlyOpen(page)) {
+          return { status: 'authenticated' };
+        }
+        if (!recovered) {
+          this.recordOutcome(jobInfo, twoFaResult.code, { code: twoFaResult.code, message: twoFaResult.message }, options);
+          return twoFaResult;
+        }
       }
     }
 
@@ -583,6 +880,20 @@ class ExternalApplyEngine {
         } catch (_) {}
       }
       if (!await this.areFormFieldsDirectlyOpen(page)) {
+        const stillLooksLikeLogin = (await page.$('input[type="password"], button:has-text("Sign In"), button:has-text("Log In")').catch(() => null)) !== null ||
+          /login|signin|sign-in|auth/i.test(page.url() || '');
+        if (stillLooksLikeLogin) {
+          const recovered = await this.promptInteractiveAuthRecovery(
+            page,
+            jobInfo,
+            update,
+            options,
+            `Please sign in on ${tenantOrigin} in the opened Chrome window to continue applying to "${jobInfo.title}".`
+          );
+          if (recovered && await this.areFormFieldsDirectlyOpen(page)) {
+            return { status: 'authenticated' };
+          }
+        }
         this.recordOutcome(jobInfo, 'FAILED_POST_AUTH_FORM_LOST', { code: 'CODE_POST_AUTH_FORM_NOT_FOUND' }, options);
         return { status: 'failed', code: 'CODE_POST_AUTH_FORM_NOT_FOUND' };
       }
@@ -656,14 +967,50 @@ class ExternalApplyEngine {
       update(`⚠️ CV generator note: ${e.message}`);
     }
 
-    // Upload Resume FIRST to trigger parser settlement before field mapping
+    // Upload Resume FIRST (prefer #_systemfield_resume sequentially so we don't hit the top Autofill parser that overwrites fields mid-fill)
     if (tailoredCV && fs.existsSync(tailoredCV.filePath)) {
-      const fileInput = await page.$('div[data-automation-id="file-upload-drop-zone"] input[type="file"], input[type="file"]').catch(() => null);
+      const fileInput = (await page.$('input#_systemfield_resume[type="file"]').catch(() => null))
+        || (await page.$('div[data-automation-id="file-upload-drop-zone"] input[type="file"]').catch(() => null))
+        || (await page.$('input[type="file"]').catch(() => null));
       if (fileInput) {
         update('📤 Uploading tailored CV FIRST to trigger ATS parser...');
-        await fileInput.setInputFiles(tailoredCV.filePath).catch(() => {});
-        update('⏳ Waiting for ATS upload spinner to detach and DOM to settle (max 15s)...');
-        await this.bridge.humanDelay(3000, 5000);
+        let ashbyUploadDone = false;
+        const isAshby = (page.url() || '').includes('ashbyhq.com');
+        const uploadRespHandler = async (res) => {
+          if (res.url().includes('op=ApiSetFormValueToFile')) {
+            ashbyUploadDone = true;
+          }
+        };
+        if (isAshby) page.on('response', uploadRespHandler);
+        try {
+          await fileInput.setInputFiles(tailoredCV.filePath);
+          update('⏳ Waiting for ATS upload confirmation and DOM to settle (max 15s)...');
+          if (isAshby) {
+            const startWait = Date.now();
+            while (!ashbyUploadDone && Date.now() - startWait < 12000) {
+              const hasReplace = await page.evaluate((id) => {
+                const el = document.querySelector(id);
+                const entry = el ? el.closest('.ashby-application-form-field-entry') : null;
+                return Boolean(entry && /replace/i.test(entry.innerText || ''));
+              }, '#_systemfield_resume').catch(() => false);
+              if (hasReplace) {
+                ashbyUploadDone = true;
+                break;
+              }
+              await new Promise(r => setTimeout(r, 400));
+            }
+            if (!ashbyUploadDone) {
+              update('⚠️ Ashby resume upload confirmation timed out after 12s.');
+            }
+          } else {
+            await this.bridge.humanDelay(3500, 5500);
+          }
+        } catch (uploadErr) {
+          update(`⚠️ CV upload failed: ${uploadErr.message}`);
+        } finally {
+          if (isAshby) page.off('response', uploadRespHandler);
+        }
+        await this.bridge.humanDelay(500, 1200);
       }
     }
 
@@ -700,12 +1047,15 @@ class ExternalApplyEngine {
         return { status: 'blocked', code: 'CODE_MANDATORY_LEGAL_FIELD_UNMAPPED', missingField: mandatoryMissing };
       }
 
-      // 4. Tier 2 Generative Questions (LLM Grounded in CV facts)
-      await this.applyTier2Generative(page, jobInfo);
+      // 4. Whole-Form AI Planner (send full unfilled form schema to Groq in 1 call) + Tier 2 fallback
+      if (groqAdvisor.isAvailable() || process.env.AGY_CLOUD_GATEWAY_URL) {
+        await groqAdvisor.fillWholeFormWithGroq(page, jobInfo, this.getProfile(), update);
+      }
+      await this.applyTier2Generative(page, jobInfo, update);
 
       // 5. Evaluate Primary Action Button (Pick the VISIBLE button on the active wizard page)
       const allSubmitBtns = await page.$$(
-        'button[data-automation-id="bottom-navigation-submit-button"], button:has-text("Submit Application"), input[type="submit"]:has-text("Submit"), button:has-text("Complete Application"), button:has-text("Submit application")'
+        'button[data-automation-id="bottom-navigation-submit-button"], input#submit_app, button#submit_app, input[type="submit"][value*="Submit" i], input[type="submit"][value*="Apply" i], button:has-text("Submit Application"), button:has-text("Complete Application"), button:has-text("Submit application"), button[type="submit"]:has-text("Submit")'
       ).catch(() => []);
       let submitBtn = null;
       for (const btn of allSubmitBtns) {
@@ -869,30 +1219,93 @@ class ExternalApplyEngine {
     }
 
     if (finalSubmitBtn && await finalSubmitBtn.isVisible().catch(() => false)) {
-      update('Dispatched Final "Submit Application" click...');
-      await finalSubmitBtn.click({ force: true }).catch(() => {});
-      update('Waiting for network idle (15s) and DOM confirmation receipt...');
-      await this.bridge.humanDelay(4000, 7000);
-
-      // Run Two-Step Verification for External ATS
-      const verification = await this.verifyExternalSubmission(page, update);
-
-      if (verification.confirmed) {
-        update('🎉 APPLIED_CONFIRMED! Valid proof receipt detected in DOM via 2-Step Verification.');
-        this.recordOutcome(jobInfo, 'APPLIED_CONFIRMED', {
-          code: 'CODE_APPLICATION_CONFIRMED',
-          cvUsed: tailoredCV?.fileName,
-          notes: `Verified via 2-step verification (${verification.type})`
-        }, options);
-        return { status: 'applied', code: 'APPLIED_CONFIRMED', tailoredCV: tailoredCV?.fileName };
-      } else {
-        update(`⚠️ Unconfirmed / Verification failed: ${verification.reason}. Recording UNVERIFIED_MANUAL_CHECK.`);
+      if (await finalSubmitBtn.isDisabled().catch(() => false)) {
+        await this.bridge.humanDelay(2000, 3000);
+      }
+      if (await finalSubmitBtn.isDisabled().catch(() => false)) {
+        update('⚠️ Final submit button is disabled; refusing to force-click an incomplete form.');
         this.recordOutcome(jobInfo, 'UNVERIFIED_MANUAL_CHECK', {
-          code: 'CODE_SUBMISSION_UNVERIFIED_STATE',
+          code: 'CODE_SUBMIT_BUTTON_DISABLED',
           cvUsed: tailoredCV?.fileName,
-          notes: `Submit dispatched, verification failed: ${verification.reason}`
+          notes: 'Submit button remained disabled before final click'
         }, options);
-        return { status: 'unverified', code: 'UNVERIFIED_MANUAL_CHECK', reason: verification.reason, tailoredCV: tailoredCV?.fileName };
+        return { status: 'unverified', code: 'UNVERIFIED_MANUAL_CHECK', reason: 'Submit button remained disabled', tailoredCV: tailoredCV?.fileName };
+      }
+
+      await finalSubmitBtn.scrollIntoViewIfNeeded().catch(() => {});
+      const submitNetInfo = { status: null, errorMessage: null, spamOrCaptcha: false, rawOp: null, summary: null };
+      const submitRespHandler = async (res) => {
+        try {
+          const url = res.url() || '';
+          if (res.request().method() !== 'POST') return;
+          if (!/SubmitApplication|submit_application|api\/non-user-graphql|greenhouse\.io|lever\.co|applications?(\/|\?|$)/i.test(url)) return;
+          if (/ApiCreateFileUploadHandle|ApiSetFormValueToFile|ApiJobPosting|ApiOrganization/i.test(url)) return;
+          submitNetInfo.status = res.status();
+          submitNetInfo.rawOp = url.slice(0, 120);
+          const ct = res.headers()['content-type'] || '';
+          if (ct.includes('json')) {
+            const body = await res.json().catch(() => null);
+            const typName = body?.data?.submitApplicationFormAction?.applicationFormResult?.__typename || '';
+            if (typName === 'FormSubmitSuccess') {
+              submitNetInfo.apiConfirmedSuccess = true;
+            }
+            const gqlErr = body?.errors?.[0]?.message || body?.data?.submitApplicationForm?.errors?.[0]?.message || body?.data?.submitApplication?.errors?.[0]?.message || body?.error || null;
+            if (gqlErr) {
+              submitNetInfo.errorMessage = String(gqlErr).slice(0, 200);
+              if (/spam|captcha|recaptcha|bot|verify/i.test(submitNetInfo.errorMessage)) {
+                submitNetInfo.spamOrCaptcha = true;
+              }
+            }
+            const bodyStr = JSON.stringify(body || {}).slice(0, 250);
+            submitNetInfo.summary = `HTTP ${res.status()} ${url.split('?').pop() || ''} -> ${gqlErr || bodyStr}`;
+          } else {
+            submitNetInfo.summary = `HTTP ${res.status()} ${url.split('?').pop() || ''}`;
+          }
+        } catch (_) {}
+      };
+      page.on('response', submitRespHandler);
+      try {
+        update('Dispatched Final "Submit Application" click...');
+        await finalSubmitBtn.click().catch(err => update(`⚠️ Submit click warning: ${err.message}`));
+        update('Waiting for submission response and DOM confirmation receipt...');
+        await this.bridge.humanDelay(4000, 7000);
+
+        if (await this.isInteractiveCaptchaVisible(page)) {
+          this.recordOutcome(jobInfo, 'BLOCKED_CAPTCHA', { stage: 'submit', code: 'CODE_CAPTCHA_POST_SUBMIT_BLOCK' }, options);
+          return { status: 'blocked', code: 'CODE_CAPTCHA_POST_SUBMIT_BLOCK', stage: 'submit', reason: 'Interactive CAPTCHA displayed after submit' };
+        }
+
+        // Run Two-Step Verification for External ATS
+        const verification = await this.verifyExternalSubmission(page, update, submitNetInfo);
+
+        if (verification.confirmed) {
+          update('🎉 APPLIED_CONFIRMED! Valid proof receipt detected in DOM via 2-Step Verification.');
+          this.recordOutcome(jobInfo, 'APPLIED_CONFIRMED', {
+            code: 'CODE_APPLICATION_CONFIRMED',
+            cvUsed: tailoredCV?.fileName,
+            notes: `Verified via 2-step verification (${verification.type})`
+          }, options);
+          return { status: 'applied', code: 'APPLIED_CONFIRMED', tailoredCV: tailoredCV?.fileName };
+        } else if (verification.captchaBlocked) {
+          update(`🛡️ Submission blocked by anti-bot/CAPTCHA: ${verification.reason}`);
+          this.recordOutcome(jobInfo, 'BLOCKED_CAPTCHA', {
+            stage: 'submit',
+            code: 'CODE_CAPTCHA_SUBMIT_REJECTED',
+            cvUsed: tailoredCV?.fileName,
+            notes: verification.reason
+          }, options);
+          return { status: 'blocked', code: 'BLOCKED_CAPTCHA', reason: verification.reason, tailoredCV: tailoredCV?.fileName };
+        } else {
+          update(`⚠️ Unconfirmed / Verification failed: ${verification.reason}. Recording UNVERIFIED_MANUAL_CHECK.`);
+          this.recordOutcome(jobInfo, 'UNVERIFIED_MANUAL_CHECK', {
+            code: 'CODE_SUBMISSION_UNVERIFIED_STATE',
+            cvUsed: tailoredCV?.fileName,
+            notes: `Submit dispatched, verification failed: ${verification.reason}`
+          }, options);
+          return { status: 'unverified', code: 'UNVERIFIED_MANUAL_CHECK', reason: verification.reason, tailoredCV: tailoredCV?.fileName };
+        }
+      } finally {
+        page.off('response', submitRespHandler);
       }
     }
 
@@ -909,15 +1322,22 @@ class ExternalApplyEngine {
     const w = profile.workAuthorization || {};
     const c = profile.compensationAndAvailability || {};
 
-    // Standard Contact Fields (Support full name single input like Ashby and split first/last)
-    await this.safeType(page, 'input[name="name" i], input[id="name" i], input[placeholder*="full name" i], input[autocomplete="name"]', `${p.firstName || 'Shoaib'} ${p.lastName || 'Akhtar'}`.trim());
+    // Standard Contact Fields (Support full name single input like Ashby, Greenhouse, Lever and split first/last)
+    const fullName = `${p.firstName || 'Shoaib'} ${p.lastName || 'Akhtar'}`.trim();
+    await this.safeType(page, 'input[name="name" i], input[id="name" i], input[id="_systemfield_name"], input[name="_systemfield_name"], input[placeholder*="full name" i], input[autocomplete="name"]', fullName);
     await this.safeType(page, 'input[name*="first_name" i], input[id*="first_name" i]', p.firstName || 'Shoaib');
     await this.safeType(page, 'input[name*="last_name" i], input[id*="last_name" i]', p.lastName || 'Akhtar');
-    await this.safeType(page, 'input[type="email"], input[name*="email" i], input[id*="email" i]', p.email || 'onlyshoaib158@gmail.com');
+    await this.safeType(page, 'input[type="email"], input[name*="email" i], input[id*="email" i], input[id="_systemfield_email"], input[name="_systemfield_email"]', p.email || 'onlyshoaib158@gmail.com');
     await this.safeType(page, 'input[type="tel"], input[name*="phone" i], input[id*="phone" i]', p.phone || '+923056054842');
-    await this.safeType(page, 'input[name*="linkedin" i], input[id*="linkedin" i]', p.links?.linkedin || 'https://www.linkedin.com/in/shoaib-akhtar-133103300/');
-    await this.safeType(page, 'input[name*="github" i], input[id*="github" i]', p.links?.github || 'https://github.com/Shoaib-Akhtarr');
+    await this.safeType(page, 'input[name*="linkedin" i], input[id*="linkedin" i], input[aria-label*="linkedin" i]', p.links?.linkedin || 'https://www.linkedin.com/in/shoaib-akhtar-133103300/');
+    await this.safeType(page, 'input[name*="github" i], input[id*="github" i], input[aria-label*="github" i]', p.links?.github || 'https://github.com/Shoaib-Akhtarr');
+    await this.safeType(page, 'input[name*="twitter" i], input[id*="twitter" i], input[aria-label*="twitter" i], input[aria-label*="x profile" i]', p.links?.twitter || 'https://x.com');
     await this.safeType(page, 'input[name*="city" i], input[id*="city" i]', p.address?.city || 'Gujrat');
+
+    // Ashby & Modern ATS Location / Country / Residence Fields
+    const country = w.citizenship || p.address?.country || 'Pakistan';
+    await this.safeType(page, 'input[aria-label*="passport country" i], input[placeholder*="passport" i]', country);
+    await this.safeType(page, 'input[aria-label*="country of residence" i], input[placeholder*="residence" i]', country);
 
     // Salary Expectations
     if (c.desiredSalaryNumeric) {
@@ -1013,8 +1433,9 @@ class ExternalApplyEngine {
   /**
    * Tier 2 Generative Questions: Freeform Technical Essays & Role Fit
    */
-  async applyTier2Generative(page, jobInfo) {
+  async applyTier2Generative(page, jobInfo, update = () => {}) {
     try {
+      // 1. Textarea generative answers
       const textareas = await page.$$('textarea');
       for (const ta of textareas) {
         if (!(await ta.isVisible().catch(() => false))) continue;
@@ -1022,19 +1443,231 @@ class ExternalApplyEngine {
         if (currentVal.length > 10) continue; // Already populated
 
         const label = await page.evaluate(el => {
-          const l = el.closest('label') || document.querySelector(`label[for="${el.id}"]`);
-          return l ? l.innerText : '';
+          let l = el.closest('label') || document.querySelector(`label[for="${el.id}"]`);
+          if (l) return l.innerText.trim();
+          const container = el.closest('div, fieldset, section');
+          if (container) {
+            const heading = container.querySelector('h2, h3, h4, label, [class*="label"], [class*="heading"], [class*="title"], legend');
+            if (heading) return heading.innerText.trim();
+          }
+          return '';
         }, ta);
 
         if (label) {
-          const answer = questionEngine.answerQuestion(label, [], 'textarea', jobInfo);
-          if (answer && answer.answer) {
-            await ta.fill(answer.answer).catch(() => {});
+          const evalRes = await questionEngine.evaluateQuestionWithAI(label, 'textarea', [], jobInfo);
+          const answerText = evalRes?.answer || (typeof evalRes === 'string' ? evalRes : '');
+          if (answerText) {
+            await ta.fill(String(answerText)).catch(() => {});
             await this.bridge.humanDelay(200, 400);
           }
         }
       }
-    } catch (_) {}
+
+      // 2. Custom input text answers (Ashby custom questions with text input, datepicker, location)
+      const profile = this.getProfile();
+      const links = profile.personal?.links || {};
+      const cityCountry = [profile.personal?.address?.city || 'Gujrat', profile.workAuthorization?.citizenship || 'Pakistan'].filter(Boolean).join(', ');
+
+      const textInputs = await page.$$('input:not([type]), input[type="text"]:not([id*="name"]):not([id*="email"]):not([id*="phone"]):not([id*="city"]):not([id*="salary"]), input[type="url"], input[type="date"]');
+      for (const inp of textInputs) {
+        if (!(await inp.isVisible().catch(() => false))) continue;
+        const currentVal = await inp.inputValue().catch(() => '');
+        if (currentVal.length > 0) continue;
+
+        const meta = await page.evaluate(el => {
+          let l = el.closest('label') || (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
+          let labelText = l ? l.innerText.trim() : '';
+          if (!labelText) {
+            const container = el.closest('.ashby-application-form-field-entry, [class*="fieldEntry"], [class*="field"], [class*="Field"], div, fieldset, section');
+            if (container) {
+              const heading = container.querySelector('h2, h3, h4, label, [class*="label"], [class*="heading"], [class*="title"], legend');
+              if (heading) labelText = heading.innerText.trim();
+            }
+          }
+          return {
+            label: labelText,
+            placeholder: el.placeholder || '',
+            type: el.type || 'text',
+            className: el.className || ''
+          };
+        }, inp);
+
+        const label = meta.label || '';
+        const lower = label.toLowerCase();
+
+        // 2a. Date pickers (e.g. Ashby react-datepicker "Pick date...")
+        if (meta.type === 'date' || /pick date/i.test(meta.placeholder) || /ashby-application-form-input-date/i.test(meta.className)) {
+          const startIso = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+          await inp.click().catch(() => {});
+          await inp.fill(startIso).catch(() => {});
+          await inp.press('Enter').catch(() => {});
+          await inp.press('Escape').catch(() => {});
+          await this.bridge.humanDelay(150, 300);
+          continue;
+        }
+
+        // 2b. Location autocomplete ("Start typing...")
+        if (/start typing/i.test(meta.placeholder) || /where are you.*based|current.*location/i.test(lower)) {
+          const candidates = [profile.personal?.address?.city || 'Gujrat', 'Lahore', 'Pakistan'].filter((v, i, a) => v && a.indexOf(v) === i);
+          let selected = false;
+          for (const query of candidates) {
+            await inp.click({ clickCount: 3 }).catch(() => {});
+            await page.keyboard.press('Backspace').catch(() => {});
+            await inp.type(query, { delay: 35 }).catch(() => {});
+            const firstOpt = await page.waitForSelector(
+              '.ashby-application-form-input-autocomplete-popup-result, [role="listbox"] [role="option"]',
+              { state: 'visible', timeout: 2500 }
+            ).catch(() => null);
+            if (firstOpt) {
+              await firstOpt.click().catch(() => {});
+              selected = true;
+              break;
+            }
+          }
+          if (!selected) {
+            await inp.press('ArrowDown').catch(() => {});
+            await inp.press('Enter').catch(() => {});
+          }
+          await this.bridge.humanDelay(200, 400);
+          continue;
+        }
+
+        // 2c. Deterministic social/link matching by label on UUID-named Ashby inputs (short labels only, never essay prompts)
+        if (lower.length < 60 && !/tell us|describe|explain|what did|why/i.test(lower)) {
+          if (/linkedin/i.test(lower) && links.linkedin) {
+            await inp.fill(links.linkedin).catch(() => {});
+            continue;
+          }
+          if (/github/i.test(lower) && links.github) {
+            await inp.fill(links.github).catch(() => {});
+            continue;
+          }
+          if (/twitter|x profile/i.test(lower) && links.twitter) {
+            await inp.fill(links.twitter).catch(() => {});
+            continue;
+          }
+          if (/portfolio|website|personal site/i.test(lower) && (links.portfolio || links.github)) {
+            await inp.fill(links.portfolio || links.github).catch(() => {});
+            continue;
+          }
+        }
+
+        if (label && label.length > 3) {
+          const evalRes = await questionEngine.evaluateQuestionWithAI(label, 'text', [], jobInfo);
+          const answerText = evalRes?.answer || (typeof evalRes === 'string' ? evalRes : '');
+          if (answerText) {
+            await inp.fill(String(answerText)).catch(() => {});
+            await this.bridge.humanDelay(150, 300);
+          }
+        }
+      }
+
+      // 3. Fieldset & Ashby field-entry checkbox / radio / Yes-No button groups
+      const groupContainers = await page.$$('fieldset, .ashby-application-form-field-entry, [class*="fieldEntry"]');
+      const handledPrompts = new Set();
+      for (const fsEl of groupContainers) {
+        if (!(await fsEl.isVisible().catch(() => false))) continue;
+        const info = await page.evaluate(el => {
+          const inputs = Array.from(el.querySelectorAll('input[type="checkbox"], input[type="radio"]'));
+          const btns = Array.from(el.querySelectorAll('button')).filter(b => /^(yes|no)$/i.test((b.innerText || '').trim()));
+          if (inputs.length === 0 && btns.length < 2) return null;
+
+          const heading = el.querySelector('legend, label, [class*="label"], [class*="title"]');
+          const prompt = heading ? heading.innerText.trim() : '';
+
+          // Handle Ashby Yes/No toggle button pairs when no radio inputs exist
+          if (btns.length >= 2 && inputs.every(i => i.type === 'checkbox' && !i.id.includes('labeled-checkbox'))) {
+            const anySelected = btns.some(b => b.getAttribute('aria-pressed') === 'true' || /active|selected/i.test(b.className || ''));
+            return {
+              kind: 'yesno_buttons',
+              anyChecked: anySelected,
+              prompt,
+              options: btns.map((b, idx) => ({ idx, label: (b.innerText || '').trim() }))
+            };
+          }
+
+          const anyChecked = inputs.some(i => i.checked);
+          const options = inputs.map((i, idx) => {
+            const lbl = i.closest('label') || (i.id ? document.querySelector(`label[for="${CSS.escape(i.id)}"]`) : null);
+            return {
+              idx,
+              type: i.type,
+              label: (lbl ? lbl.innerText : i.name || '').trim()
+            };
+          }).filter(o => o.label);
+          return { kind: 'inputs', anyChecked, prompt, options };
+        }, fsEl).catch(() => null);
+
+        if (!info || info.anyChecked || !info.prompt || info.options.length === 0) continue;
+        if (handledPrompts.has(info.prompt)) continue;
+        handledPrompts.add(info.prompt);
+
+        const lowerPrompt = info.prompt.toLowerCase();
+        // Skip optional EEO / demographic self-identification checkboxes unless required
+        if (/sexual orientation|ethnicity|gender|veteran|communities do you belong/i.test(lowerPrompt)) {
+          continue;
+        }
+
+        const optionLabels = info.options.map(o => o.label);
+        let chosenLabel = '';
+
+        if (/which location|locations? are you applying/i.test(lowerPrompt)) {
+          chosenLabel = optionLabels.find(o => /remote/i.test(o)) || optionLabels[0];
+        } else if (/hear about us|how did you find/i.test(lowerPrompt)) {
+          chosenLabel = optionLabels.find(o => /linkedin|job board/i.test(o)) || optionLabels[0];
+        } else if (/data consent|privacy policy|contact you about job|i agree|consent/i.test(lowerPrompt)) {
+          chosenLabel = optionLabels.find(o => /\b(i agree|agree|yes|accept|allow|confirm)\b/i.test(o)) || optionLabels[0];
+        } else if (info.kind === 'inputs' && info.options.length === 1 && info.options[0].type === 'checkbox') {
+          const singleLabel = info.options[0].label;
+          const isGeoLocked = /currently live in the country|based in the uk|based in poland|reside in/i.test(lowerPrompt);
+          if (!isGeoLocked && /confirm|understand|acknowledge|agree|consent|terms|privacy/i.test(`${lowerPrompt} ${singleLabel.toLowerCase()}`)) {
+            chosenLabel = singleLabel;
+          }
+        } else if (info.kind === 'yesno_buttons') {
+          const evalRes = await questionEngine.evaluateQuestionWithAI(info.prompt, 'radio', optionLabels, jobInfo);
+          const ans = String(evalRes?.answer || '').trim().toLowerCase();
+          chosenLabel = optionLabels.find(o => o.toLowerCase() === ans) || '';
+        } else {
+          const inputType = info.options[0].type === 'radio' ? 'radio' : 'checkbox';
+          const evalRes = await questionEngine.evaluateQuestionWithAI(info.prompt, inputType, optionLabels, jobInfo);
+          const ans = String(evalRes?.answer || '').trim().toLowerCase();
+          chosenLabel = optionLabels.find(o => o.toLowerCase() === ans || o.toLowerCase().includes(ans) || ans.includes(o.toLowerCase())) || '';
+          if (!chosenLabel && !/optional|if applicable/i.test(lowerPrompt)) {
+            chosenLabel = optionLabels[0];
+          }
+        }
+
+        if (chosenLabel) {
+          const targetOpt = info.options.find(o => o.label === chosenLabel);
+          if (targetOpt) {
+            if (info.kind === 'yesno_buttons') {
+              const btns = await fsEl.$$('button');
+              const yesNoBtns = [];
+              for (const b of btns) {
+                const t = (await b.innerText().catch(() => '')).trim();
+                if (/^(yes|no)$/i.test(t)) yesNoBtns.push(b);
+              }
+              if (yesNoBtns[targetOpt.idx]) {
+                await yesNoBtns[targetOpt.idx].click({ force: true }).catch(() => {});
+                await this.bridge.humanDelay(150, 300);
+              }
+            } else {
+              const inputs = await fsEl.$$('input[type="checkbox"], input[type="radio"]');
+              const targetInp = inputs[targetOpt.idx];
+              if (targetInp) {
+                await targetInp.check({ force: true }).catch(async () => {
+                  await targetInp.click({ force: true }).catch(() => {});
+                });
+                await this.bridge.humanDelay(150, 300);
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      update(`⚠️ Tier 2 form-fill error: ${err.message}`);
+      console.error('[ExternalApply] Tier 2 error:', err.message);
+    }
   }
 
   /**
@@ -1097,11 +1730,16 @@ class ExternalApplyEngine {
   async safeType(page, selector, text) {
     if (!text) return;
     try {
-      const el = await page.$(selector).catch(() => null);
-      if (el && await el.isVisible().catch(() => false)) {
-        await el.click().catch(() => {});
-        await el.fill(text).catch(() => {});
-        await this.bridge.humanDelay(100, 250);
+      const els = await page.$$(selector).catch(() => []);
+      for (const el of els) {
+        if (await el.isVisible().catch(() => false)) {
+          const cur = await el.inputValue().catch(() => '');
+          if (cur && cur.trim() === String(text).trim()) return;
+          await el.click().catch(() => {});
+          await el.fill(text).catch(() => {});
+          await this.bridge.humanDelay(100, 250);
+          return;
+        }
       }
     } catch (_) {}
   }
@@ -1110,6 +1748,10 @@ class ExternalApplyEngine {
     const isExplicitUserAction = options.force === true || options.clearance === true || options.manualApproval === true;
     const preFlight = tracker.evaluatePreFlightClass(jobInfo);
     if (preFlight.action === 'SKIP') {
+      if (preFlight.class === 'COMPANY_DAILY_CAP') {
+        this.log(options.onStatusUpdate, `🛡️ Golden Rule: Already applied to "${jobInfo.company}" today. Skipping.`);
+        return { status: 'skipped', code: 'CODE_GOLDEN_RULE_COMPANY_ONCE_PER_DAY', reason: 'Golden Rule: max 1 application per company per day' };
+      }
       if (preFlight.class === 'DONE' && !options.force) {
         this.log(options.onStatusUpdate, `⏭️ Pre-flight: Already applied within 90d. Skipping.`);
         return { status: 'skipped', code: 'CODE_PREFLIGHT_ALREADY_APPLIED', reason: 'Already applied' };
@@ -1131,8 +1773,93 @@ class ExternalApplyEngine {
       }
     }
 
-    jobInfo.url = this.normalizeAtsUrl(jobInfo.url);
-    await page.goto(jobInfo.url, { waitUntil: 'domcontentloaded', timeout: 35000 });
+    // Prioritize direct application portal over discussion thread links (e.g. Hacker News comment URLs)
+    let targetUrl = jobInfo.applyUrl || jobInfo.url;
+
+    // Deep Description Scan: Check if description contains direct ATS or form links
+    if (jobInfo.description) {
+      const matchAts = jobInfo.description.match(/https?:\/\/(?:[a-zA-Z0-9-]+\.)?(?:forms\.gle|tally\.so|typeform\.com|ashbyhq\.com|greenhouse\.io|lever\.co|myworkdayjobs\.com|smartrecruiters\.com|bamboohr\.com|notion\.site)[^\s"'>]+/i);
+      if (matchAts) {
+        this.log(options.onStatusUpdate, `🎯 Extracted direct portal URL from job description: ${matchAts[0]}`);
+        targetUrl = matchAts[0];
+      }
+    }
+
+    // Filter out pure media/video links if another link exists
+    if (targetUrl && (targetUrl.includes('youtube.com') || targetUrl.includes('youtu.be') || targetUrl.includes('vimeo.com'))) {
+      if (jobInfo.description) {
+        const anyUrl = jobInfo.description.match(/https?:\/\/[^\s"'>]+/g) || [];
+        const nonVideo = anyUrl.find(u => !/youtube|youtu\.be|vimeo/i.test(u));
+        if (nonVideo) targetUrl = nonVideo;
+      }
+    }
+
+    if (jobInfo.applyUrl && (
+      !targetUrl || 
+      targetUrl.includes('news.ycombinator.com') || 
+      /ashby|greenhouse|lever|workday|bamboohr|smartrecruiters|forms\.gle|typeform|tally/i.test(jobInfo.applyUrl)
+    )) {
+      targetUrl = jobInfo.applyUrl;
+    }
+
+    if (!targetUrl) {
+      targetUrl = jobInfo.url || jobInfo.applyUrl;
+    }
+
+    if (targetUrl && (targetUrl.startsWith('mailto:') || (targetUrl.includes('@') && !targetUrl.startsWith('http')))) {
+      this.log(options.onStatusUpdate, `✉️ Role requires direct email outreach: ${targetUrl}`);
+      return { status: 'outreach_only', message: `Direct email required: ${targetUrl}` };
+    }
+
+    // Pillar 1: If URL is a LinkedIn post and description contains a hiring email, prioritize direct outreach
+    if (targetUrl && targetUrl.includes('linkedin.com/jobs/view/')) {
+      const desc = jobInfo.description || '';
+      const emailMatch = desc.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+      if (emailMatch) {
+        this.log(options.onStatusUpdate, `✉️ Identified direct hiring email in post description: ${emailMatch[0]}. Switching to Founder Outreach.`);
+        jobInfo.contactEmail = emailMatch[0];
+        return {
+          status: 'outreach_only',
+          code: 'CODE_DIRECT_EMAIL_AVAILABLE',
+          message: `This role accepts applications directly via hiring email (${emailMatch[0]}). Ready-to-send Laszlo Bock outreach note has been generated.`
+        };
+      }
+    }
+
+    const destUrl = this.normalizeAtsUrl(targetUrl);
+    if (!destUrl || !destUrl.startsWith('http')) {
+      return { status: 'failed', message: `Invalid or missing job application URL: ${targetUrl || 'none'}` };
+    }
+    jobInfo.url = destUrl;
+
+    let navRes = await page.goto(destUrl, { waitUntil: 'domcontentloaded', timeout: 35000 }).catch(err => ({ status: () => 500, error: err }));
+    if (navRes && navRes.error) {
+      await this.bridge.humanDelay(1000, 1500);
+      navRes = await page.goto(destUrl, { waitUntil: 'domcontentloaded', timeout: 35000 }).catch(err => ({ status: () => 500, error: err }));
+      if (navRes && navRes.error) {
+        this.log(options.onStatusUpdate, `⚠️ Failed to navigate to ${destUrl.slice(0, 70)}: ${navRes.error.message}`);
+        return { status: 'failed', code: 'CODE_PORTAL_UNREACHABLE', message: `Navigation failed: ${navRes.error.message}` };
+      }
+    }
+    if (navRes && typeof navRes.status === 'function') {
+      const httpCode = navRes.status();
+      if (httpCode === 404 || httpCode === 410) {
+        this.log(options.onStatusUpdate, `⚠️ Career portal returned HTTP ${httpCode} (listing closed/dead link).`);
+        const desc = jobInfo.description || '';
+        const emailMatch = desc.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        if (emailMatch) {
+          jobInfo.contactEmail = emailMatch[0];
+          this.recordOutcome(jobInfo, 'outreach_only', { code: 'CODE_PORTAL_404_EMAIL_FALLBACK', message: `Portal ${httpCode}, direct email available: ${emailMatch[0]}` }, options);
+          return {
+            status: 'outreach_only',
+            code: 'CODE_PORTAL_404_EMAIL_FALLBACK',
+            message: `Portal returned HTTP ${httpCode} (job pulled/expired), but direct contact email is available (${emailMatch[0]}). Laszlo Bock outreach note is ready.`
+          };
+        }
+        this.recordOutcome(jobInfo, 'FAILED_PORTAL_UNREACHABLE', { code: 'CODE_PORTAL_UNREACHABLE', message: `Portal returned HTTP ${httpCode}` }, options);
+        return { status: 'failed', code: 'CODE_PORTAL_UNREACHABLE', message: `Portal returned ${httpCode}.` };
+      }
+    }
     return await this.handleExternalApply(page, jobInfo, options);
   }
 
@@ -1141,9 +1868,22 @@ class ExternalApplyEngine {
    * Step 1: Detailed error audit & DOM confirmation receipt text / URL verification.
    * Step 2: Form element retirement audit (Submit button & input fields disappeared/replaced by confirmation).
    */
-  async verifyExternalSubmission(page, update = () => {}) {
+  async verifyExternalSubmission(page, update = () => {}, submitNetInfo = null) {
     update('🕵️ [Two-Step Verification] Auditing External ATS submission state...');
     await this.bridge.humanDelay(3000, 5000);
+
+    // Wait briefly if submit button is still in an active "Submitting..." state
+    for (let i = 0; i < 6; i++) {
+      const stillSubmitting = await page.evaluate(() => {
+        return Array.from(document.querySelectorAll('button')).some(b => /submitting/i.test(b.innerText || '') && b.disabled);
+      }).catch(() => false);
+      if (!stillSubmitting) break;
+      await new Promise(r => setTimeout(r, 1500));
+    }
+
+    if (submitNetInfo?.spamOrCaptcha) {
+      return { confirmed: false, captchaBlocked: true, reason: `Submit API flagged spam/CAPTCHA: ${submitNetInfo.errorMessage}` };
+    }
 
     // Step 1: Inline Validation Error Audit across ATS platforms
     const errorSelector = '.error, .is-invalid, span.field-error, div.alert-danger, [data-qa*="error"], [role="alert"], [aria-invalid="true"], .has-error, .error-message, span.error';
@@ -1158,7 +1898,7 @@ class ExternalApplyEngine {
     }, errorSelector).catch(() => []);
 
     if (inlineErrors.length > 0) {
-      update(`❌ Verification Step 1 FAILED: Found inline validation errors on ATS: "${inlineErrors[0].slice(0, 70)}"`);
+      update(`❌ Verification Step 1 FAILED: Found inline validation errors on ATS: "${inlineErrors[0].slice(0, 120)}"`);
       return { confirmed: false, reason: `Inline validation error: ${inlineErrors[0]}` };
     }
 
@@ -1166,15 +1906,62 @@ class ExternalApplyEngine {
     const postUrl = page.url().toLowerCase();
     const pageText = await page.evaluate(() => (document.body ? document.body.innerText.toLowerCase() : '')).catch(() => '');
 
+    const textErrorPatterns = [
+      'your form needs corrections',
+      'missing entry for required field',
+      'this field is required',
+      'please enter a valid url',
+      "we couldn't submit your application",
+      'we couldn’t submit your application',
+      'flagged as possible spam',
+      'possible spam',
+      'something went wrong',
+      'submission failed',
+      'unable to submit',
+      'please verify you are human',
+      'recaptcha verification failed'
+    ];
+    const matchedTextError = textErrorPatterns.find(pat => pageText.includes(pat));
+    if (matchedTextError) {
+      const isSpamOrCaptcha = /spam|human|recaptcha/i.test(matchedTextError);
+      update(`❌ Verification Step 1 FAILED: Detected form error text on ATS: "${matchedTextError}"`);
+      return {
+        confirmed: false,
+        captchaBlocked: isSpamOrCaptcha,
+        reason: `Form error detected in page text: ${matchedTextError}`
+      };
+    }
+
+    if (submitNetInfo?.errorMessage) {
+      update(`❌ Verification Step 1 FAILED: Submit API error: "${submitNetInfo.errorMessage}"`);
+      return { confirmed: false, reason: `Submit API error: ${submitNetInfo.errorMessage}` };
+    }
+
+    if (submitNetInfo?.apiConfirmedSuccess) {
+      update('🎉 [Two-Step Verification] PASSED: Ashby API returned FormSubmitSuccess!');
+      return { confirmed: true, type: 'api_form_submit_success' };
+    }
+
     const receiptPatterns = [
       'thank you for applying',
       'thanks for applying',
+      'thank you for your application',
+      'thank you for submitting your application',
+      'thanks for submitting your application',
+      'thanks, got it',
+      "you'll hear from us soon",
+      'you’ll hear from us soon',
       'application submitted',
       'application has been submitted',
       'application received',
+      'your application has been received',
       'we have received your application',
+      "we've received your application",
+      'we’ve received your application',
       'we have received your submission',
       'your application was submitted',
+      'your application was successfully submitted',
+      'application was successfully submitted',
       'your response has been recorded',
       'you have successfully applied',
       'application complete',
@@ -1194,11 +1981,17 @@ class ExternalApplyEngine {
     const hasUrlProof = urlPatterns.some(pat => postUrl.includes(pat));
     const hasTextProof = receiptPatterns.some(pat => pageText.includes(pat));
 
-    // Step 2: Form Element State Audit
+    // Step 2: Form Element State Audit (valid standard CSS + JS text matching; never use Playwright :has-text inside querySelectorAll)
     const formState = await page.evaluate(() => {
-      const submitButtons = Array.from(document.querySelectorAll(
-        'button[data-automation-id="bottom-navigation-submit-button"], button:has-text("Submit Application"), input[type="submit"], button:has-text("Complete Application"), button:has-text("Submit"), button:has-text("Send Application")'
+      const submitTextRe = /^(submit application|complete application|send application|submit)$/i;
+      const candidates = Array.from(document.querySelectorAll(
+        'button[data-automation-id="bottom-navigation-submit-button"], input[type="submit"], button'
       ));
+      const submitButtons = candidates.filter(el => {
+        if (el.matches('button[data-automation-id="bottom-navigation-submit-button"], input[type="submit"]')) return true;
+        const txt = (el.innerText || el.textContent || '').trim();
+        return submitTextRe.test(txt);
+      });
       const visibleSubmit = submitButtons.some(b => {
         const style = window.getComputedStyle(b);
         return style.display !== 'none' && style.visibility !== 'hidden' && !b.disabled;
@@ -1213,25 +2006,23 @@ class ExternalApplyEngine {
         hasVisibleSubmit: visibleSubmit,
         hasVisibleFileInput: visibleFileInput
       };
-    }).catch(() => ({ hasVisibleSubmit: false, hasVisibleFileInput: false }));
+    }).catch(() => ({ hasVisibleSubmit: true, hasVisibleFileInput: false, evalFailed: true }));
 
-    if ((hasUrlProof || hasTextProof) && !formState.hasVisibleSubmit) {
+    if ((hasUrlProof || hasTextProof) && !formState.hasVisibleSubmit && !formState.evalFailed) {
       update('🎉 [Two-Step Verification] PASSED: External ATS confirmed via URL/receipt AND submit button retired!');
       return { confirmed: true, type: 'full_proof' };
     }
 
     if (hasUrlProof || hasTextProof) {
-      update('✓ [Two-Step Verification] PASSED: Confirmation receipt text detected in DOM.');
+      update('✓ [Two-Step Verification] PASSED: Confirmation receipt text/URL detected in DOM.');
       return { confirmed: true, type: 'receipt_text' };
     }
 
-    if (!formState.hasVisibleSubmit && !formState.hasVisibleFileInput && !postUrl.includes('apply')) {
-      update('✓ [Two-Step Verification] PASSED: Form inputs retired and page navigated away from apply URL.');
-      return { confirmed: true, type: 'form_retired' };
-    }
-
-    update('⚠️ [Two-Step Verification] FAILED: No valid confirmation receipt or page transition detected on ATS.');
-    return { confirmed: false, reason: 'No confirmation receipt detected and form remained active.' };
+    const normalizedText = pageText.replace(/\s+/g, ' ').trim();
+    const tailSnippet = normalizedText.slice(-240);
+    const netNote = submitNetInfo?.summary ? ` | Net: ${submitNetInfo.summary}` : '';
+    update(`⚠️ [Two-Step Verification] FAILED (URL: ${postUrl.slice(0, 80)} | Tail: "${tailSnippet}"${netNote})`);
+    return { confirmed: false, reason: `No confirmation receipt or confirmation URL detected.${netNote}` };
   }
 
 }

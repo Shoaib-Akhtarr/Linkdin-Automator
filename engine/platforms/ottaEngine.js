@@ -1,4 +1,5 @@
 const vaultManager = require('../vaultManager');
+const eligibilityEngine = require('../eligibilityEngine');
 const path = require('path');
 const fs = require('fs');
 
@@ -94,40 +95,46 @@ class OttaEngine {
         await this.bridge.humanDelay(800, 1400);
       }
 
-      // Extract listings natively
+      // Extract listings natively (skipping nav/header/sidebar UI links)
       let listings = await page.evaluate(() => {
         const results = [];
         const seenUrls = new Set();
+        const navTitleRx = /^(home|applied|messages|saved|matches|profile|settings|jobs|explore|companies|log\s*in|sign\s*in|sign\s*up|next|previous|easy|under\s*\d+\s*applicants?|be an early applicant|new|remote|hybrid|onsite|full[- ]time|part[- ]time|contract|page\s*\d+.*)$/i;
         const candidateLinks = Array.from(document.querySelectorAll('a[href*="/jobs/"], a[href*="/role/"]'));
 
         for (const link of candidateLinks) {
+          if (link.closest('nav, header, aside, footer, [role="navigation"]')) continue;
           const href = link.getAttribute('href') || '';
           if (!href.includes('/jobs/') && !href.includes('/role/')) continue;
+          if (/\/(applied|messages|saved|matches|profile|settings|tags)\b/i.test(href)) continue;
 
           const fullUrl = href.startsWith('http') ? href : `https://app.otta.com${href}`;
           if (seenUrls.has(fullUrl)) continue;
 
-          let rawTitle = link.textContent?.trim() || '';
+          // Prefer explicit heading/title child inside card link over badge pills ("Easy", "Under 10 applicants")
+          const titleEl = link.querySelector('h1, h2, h3, h4, [data-testid*="job-title" i], [data-testid*="role-title" i]');
+          let rawTitle = ((titleEl ? (titleEl.innerText || titleEl.textContent) : (link.innerText || link.textContent)) || '').trim();
           if (rawTitle.length < 3) continue;
 
-          const cleanTitle = rawTitle
-            .split(/[\n\r]+/)[0]
+          const lines = rawTitle.split(/[\n\r]+/).map(s => s.trim()).filter(Boolean);
+          const bestLine = lines.find(l => !navTitleRx.test(l) && l.length >= 4) || lines[0] || '';
+          const cleanTitle = bestLine
             .replace(/(?:Remote|Hybrid|Onsite).*$/i, '')
             .replace(/\b(?:NEW|APPLY|TOP MATCH|SALARY)\b/gi, '')
             .trim();
 
-          if (cleanTitle.length < 3) continue;
+          if (cleanTitle.length < 4 || navTitleRx.test(cleanTitle)) continue;
 
-          // Find company name in container
+          // Find company name in container (never pick the job title itself)
           let company = 'Tech Scaleup';
           let curr = link.parentElement;
           for (let i = 0; i < 7; i++) {
             if (!curr) break;
-            const compEl = curr.querySelector('a[href*="/companies/"], [data-testid*="company"], h3, h4, span.font-bold');
-            if (compEl && compEl !== link) {
-              const text = compEl.innerText?.trim();
-              if (text && text.length > 1 && !text.includes('\n')) {
-                company = text.split(/•|Series/i)[0].trim();
+            const compEl = curr.querySelector('a[href*="/companies/"]:not([href*="/jobs/"]), [data-testid*="company-name" i], [data-testid*="company" i], span.font-bold');
+            if (compEl && compEl !== link && !compEl.contains(link)) {
+              const text = (compEl.innerText || '').trim().split(/[\n•]/)[0].trim();
+              if (text && text.length > 1 && text.toLowerCase() !== cleanTitle.toLowerCase() && !/^page\s+\d+/i.test(text)) {
+                company = text.split(/Series/i)[0].trim();
                 break;
               }
             }
@@ -208,10 +215,29 @@ class OttaEngine {
         }
       } catch (_) {}
 
-      // Locate Apply Button on Otta page
-      const applyBtn = await page.$(
-        'a[href*="greenhouse.io"], a[href*="ashbyhq.com"], a[href*="lever.co"], a[href*="workable.com"], a:has-text("Apply on company website"), a:has-text("Apply externally"), button:has-text("Apply"), a:has-text("Apply")'
-      );
+      // Pre-flight Eligibility & Seniority/Domain check BEFORE hunting apply buttons
+      const eligibility = eligibilityEngine.evaluateEligibility(job, options.settings || {});
+      if (!eligibility.eligible) {
+        update(`🛡️ [Otta] Skipped ineligible role "${job.title}" at "${job.company}" (${eligibility.reason})`);
+        return { status: 'skipped', message: `Ineligible: ${eligibility.reason}` };
+      }
+
+      // Locate Apply Button inside main job container (exclude nav/header/footer/tag links)
+      const applyBtn = await page.evaluateHandle(() => {
+        const root = document.querySelector('main, article, [data-testid="job-description"]') || document.body;
+        const candidates = Array.from(root.querySelectorAll('a, button'));
+        return candidates.find(el => {
+          if (el.closest('nav, header, footer, aside')) return false;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return false;
+          const href = (el.getAttribute('href') || '').toLowerCase();
+          if (href.includes('/tags/') || href.includes('/login')) return false;
+          const dt = (el.getAttribute('data-testid') || '').toLowerCase();
+          const txt = (el.innerText || '').trim().toLowerCase();
+          const isKnownAts = /greenhouse\.io|ashbyhq\.com|lever\.co|workable\.com|bamboohr\.com|smartrecruiters\.com/.test(href);
+          return isKnownAts || dt.includes('apply') || /\b(apply on company|apply externally|apply now|apply for this|quick apply|easy apply)\b/i.test(txt) || txt === 'apply';
+        }) || null;
+      }).then(h => h.asElement()).catch(() => null);
 
       if (!applyBtn) {
         return { status: 'skipped', message: 'No outbound ATS Apply link found on Otta role page.' };
@@ -224,9 +250,10 @@ class OttaEngine {
         return await this.externalApply.applyDirectUrl(page, job, options);
       }
 
-      // If button opens a new tab via click
+      // If button opens a new tab OR opens an inline/same-tab application flow
+      const prevUrl = page.url();
       const [newPage] = await Promise.all([
-        page.context().waitForEvent('page', { timeout: 10000 }).catch(() => null),
+        page.context().waitForEvent('page', { timeout: 6000 }).catch(() => null),
         applyBtn.click({ force: true }).catch(() => {})
       ]);
 
@@ -238,6 +265,12 @@ class OttaEngine {
         const result = await this.externalApply.applyDirectUrl(newPage, job, options);
         await newPage.close().catch(() => {});
         return result;
+      }
+
+      await this.bridge.humanDelay(1500, 2500);
+      if (page.url() !== prevUrl || await this.externalApply.areFormFieldsDirectlyOpen(page)) {
+        update(`✓ Otta Apply opened application flow (${page.url().slice(0, 65)}...). Delegating to ExternalApplyEngine...`);
+        return await this.externalApply.handleExternalApply(page, job, options);
       }
 
       return { status: 'skipped', message: 'Could not resolve outbound application destination from Otta.' };

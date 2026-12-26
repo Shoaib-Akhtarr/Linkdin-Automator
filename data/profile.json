@@ -1,7 +1,7 @@
 {
   "personal": {
     "fullName": "SHOAIB AKHTAR",
-    "targetTitle": "AI Engineer",
+    "targetTitle": "Forward-Deployed AI Engineer",
     "location": "Gujrat, Pakistan",
     "phone": "(+92) 3056054842",
     "email": "onlyshoaib158@gmail.com",
@@ -9,104 +9,86 @@
     "github": "github.com/Shoaib-Akhtarr",
     "portfolio": "https://github.com/Shoaib-Akhtarr"
   },
-  "summary": "BS in Computer Science student and Junior AI Engineer with ~2 years of practical experience developing AI pipelines, LLM workflows, and microservices. Experienced in building RAG systems with FastAPI and Docker, fine-tuning ML models, and deploying reliable agent workflows following clean code standards.",
+  "summary": "Forward-Deployed AI Engineer and BS Computer Science student with 2 years of experience shipping production RAG services, LLM evaluation harnesses, and full-stack TypeScript/Python platforms. Partners with product and engineering teams to turn complex document workflows into containerized Next.js, FastAPI, Qdrant, and PyTorch systems with measurable reliability.",
   "skills": {
     "languages": [
-      { "name": "Python", "status": "verified", "evidence": "Primary language at AppEvolve and all open-source projects" },
-      { "name": "SQL", "status": "verified", "evidence": "Relational schema design and data querying in backend services" },
-      { "name": "JavaScript", "status": "verified", "evidence": "Automation scripts and dashboard front-ends" },
-      { "name": "Bash", "status": "verified", "evidence": "Linux server scripting and automation workflows" },
-      { "name": "C++", "status": "familiar", "evidence": "Academic coursework at University of Gujrat" }
+      { "name": "Python", "status": "verified", "evidence": "Primary backend, PyTorch training, and evaluation harness language across AI platforms" },
+      { "name": "TypeScript", "status": "verified", "evidence": "Next.js control plane UI and full-stack SaaS dashboards" },
+      { "name": "JavaScript", "status": "verified", "evidence": "Automation engines and Node/Express services" },
+      { "name": "SQL", "status": "verified", "evidence": "PostgreSQL/SQLite schemas and multi-tenant telemetry stores" }
     ],
     "generativeAI": [
-      { "name": "LLMs", "status": "verified", "evidence": "OpenAI, Anthropic, Hugging Face integrations in production apps" },
-      { "name": "RAG Pipelines", "status": "verified", "evidence": "Built document search engine with hybrid dense-sparse retrieval" },
-      { "name": "Prompt Engineering", "status": "verified", "evidence": "Few-shot prompting, structured outputs, self-consistency" },
-      { "name": "Model Fine-Tuning", "status": "verified", "evidence": "LoRA/PEFT parameter-efficient fine-tuning via Hugging Face" },
-      { "name": "Hugging Face", "status": "verified", "evidence": "Transformers, datasets, and pipeline integration" },
-      { "name": "OpenAI API", "status": "verified", "evidence": "Function calling, embeddings, JSON schema enforcement" },
-      { "name": "Qdrant", "status": "verified", "evidence": "Vector store in Enterprise Multi-Agent AI Platform" },
-      { "name": "ChromaDB", "status": "verified", "evidence": "Local vector search for Document Analysis RAG pipeline" },
-      { "name": "FAISS", "status": "verified", "evidence": "Fast approximate nearest neighbor search at AppEvolve" },
-      { "name": "Pinecone", "status": "familiar", "evidence": "Managed cloud vector DB prototyping and research" },
-      { "name": "Cohere API", "status": "familiar", "evidence": "Reranking API evaluations and testing" }
+      { "name": "LLMs (OpenAI, Groq, Ollama)", "status": "verified", "evidence": "Streaming completions, structured JSON outputs, and provider failover" },
+      { "name": "RAG Pipelines", "status": "verified", "evidence": "Corrective RAG, GraphRAG, and Qdrant+BM25 hybrid search" },
+      { "name": "AI Evaluation & Red-Teaming", "status": "verified", "evidence": "Holdout evaluation, 5-fold CV routing, and Hypothesis adversarial fuzzing" },
+      { "name": "Prompt Injection Defense", "status": "verified", "evidence": "PyTorch neural firewall and HMAC-SHA256 canonical document verification" },
+      { "name": "Qdrant", "status": "verified", "evidence": "Dense + sparse vector indexing and metadata filtering" },
+      { "name": "Prompt Engineering", "status": "verified", "evidence": "Grounded citation prompts and post-generation verification" },
+      { "name": "Hugging Face", "status": "verified", "evidence": "ContractNLI, SafeGuard, and Transformer evaluation pipelines" }
     ],
     "frameworks": [
-      { "name": "LangChain", "status": "verified", "evidence": "Core chains and document loaders at AppEvolve" },
-      { "name": "LangGraph", "status": "verified", "evidence": "Cyclic state graphs in Enterprise Multi-Agent AI Platform" },
-      { "name": "CrewAI", "status": "verified", "evidence": "Multi-agent coordination and tool assignment" },
-      { "name": "FastAPI", "status": "verified", "evidence": "High-throughput asynchronous REST APIs for AI services" },
-      { "name": "PyTorch", "status": "verified", "evidence": "Neural network training and deep learning models" },
-      { "name": "Scikit-Learn", "status": "verified", "evidence": "Classification, regression, and clustering algorithms" },
-      { "name": "Streamlit", "status": "verified", "evidence": "Rapid interactive prototyping for AI demos" },
-      { "name": "Flask", "status": "verified", "evidence": "Lightweight API microservices at AppEvolve" },
-      { "name": "REST APIs", "status": "verified", "evidence": "High-throughput asynchronous RESTful API development" },
-      { "name": "LlamaIndex", "status": "familiar", "evidence": "Data indexing frameworks research and exploration" },
-      { "name": "AutoGen", "status": "familiar", "evidence": "Conversational multi-agent patterns research" },
-      { "name": "TensorFlow", "status": "familiar", "evidence": "Deep learning coursework and tutorials" }
+      { "name": "FastAPI", "status": "verified", "evidence": "Asynchronous REST and SSE streaming microservices with Pydantic v2" },
+      { "name": "LangGraph", "status": "verified", "evidence": "Cyclic StateGraph orchestration with grounding and critic loops" },
+      { "name": "PyTorch", "status": "verified", "evidence": "Siamese NLI, TransE KGE, Contrastive Projection, and Residual MLP models" },
+      { "name": "Next.js", "status": "verified", "evidence": "TypeScript App Router operator consoles and multi-tenant dashboards" },
+      { "name": "React", "status": "verified", "evidence": "Interactive telemetry inspectors and streaming AI interfaces" },
+      { "name": "Scikit-Learn", "status": "verified", "evidence": "Stratified 5-fold CV intent routing and distractor grading" },
+      { "name": "LangChain", "status": "verified", "evidence": "Document chunking and multi-provider adapters" },
+      { "name": "NetworkX", "status": "verified", "evidence": "Knowledge graph community clustering for SEC 10-K GraphRAG" }
     ],
     "mlopsAndCloud": [
-      { "name": "Docker", "status": "verified", "evidence": "Containerization of microservices and agent runtimes" },
-      { "name": "Git", "status": "verified", "evidence": "Version control, branching, code reviews on GitHub" },
-      { "name": "Linux", "status": "verified", "evidence": "Daily CLI server environments and shell operations" },
-      { "name": "CI/CD (GitHub Actions)", "status": "verified", "evidence": "Automated linting, testing, and deployment pipelines" },
-      { "name": "Kubernetes", "status": "familiar", "evidence": "Basic pod and deployment orchestration concepts" },
-      { "name": "AWS (EC2, S3)", "status": "familiar", "evidence": "Virtual server provisioning and cloud storage" },
-      { "name": "Azure AI", "status": "familiar", "evidence": "Cognitive services exploration" },
-      { "name": "MLflow", "status": "familiar", "evidence": "Experiment tracking and model registry concepts" }
+      { "name": "Docker", "status": "verified", "evidence": "Multi-service Docker Compose stacks (Next.js, FastAPI, Qdrant)" },
+      { "name": "CI/CD (GitHub Actions)", "status": "verified", "evidence": "Automated pytest regression gates and RAG quality thresholds" },
+      { "name": "PostgreSQL", "status": "verified", "evidence": "Relational schemas and multi-tenant persistence" },
+      { "name": "SQLite", "status": "verified", "evidence": "Telemetry stores and immutable SHA-256 document registries" },
+      { "name": "Linux", "status": "verified", "evidence": "Container runtime and server deployment" },
+      { "name": "Git", "status": "verified", "evidence": "Multi-repo version control and release workflows" }
     ],
     "dataScience": [
-      { "name": "NumPy", "status": "verified", "evidence": "Vector math and tensor manipulations" },
-      { "name": "Pandas", "status": "verified", "evidence": "Data wrangling, cleaning, and tabular ETL" },
-      { "name": "Matplotlib", "status": "verified", "evidence": "Data visualization and error distribution plots" },
-      { "name": "Seaborn", "status": "verified", "evidence": "Statistical correlation heatmaps and distributions" },
-      { "name": "Feature Engineering", "status": "verified", "evidence": "Encoding, scaling, normalization for ML datasets" },
-      { "name": "Model Evaluation", "status": "verified", "evidence": "Precision, recall, F1-score, ROC-AUC, cross-validation" },
-      { "name": "Statistical Analysis", "status": "familiar", "evidence": "Hypothesis testing and academic probability coursework" }
+      { "name": "Pytest", "status": "verified", "evidence": "Automated unit, integration, and adversarial regression suites" },
+      { "name": "Model Evaluation", "status": "verified", "evidence": "ROC-AUC, Macro-F1, MRR, and k-fold cross-validation" },
+      { "name": "NumPy", "status": "verified", "evidence": "Vector normalization, RRF fusion, and embedding math" },
+      { "name": "Pandas", "status": "verified", "evidence": "Parquet dataset ETL and evaluation reporting" }
     ]
   },
   "experience": [
     {
       "company": "AppEvolve",
-      "role": "AI Intern → Junior AI Engineer",
+      "role": "AI Intern -> Forward-Deployed AI Engineer",
       "type": "Full-time, On-site",
-      "period": "Jun 2024 – Present",
+      "period": "Jun 2024 - Jun 2026",
       "location": "Pakistan",
       "bullets": [
-        "Develop and deploy LLM applications, multi-agent systems, and workflows using LangChain, LangGraph, and CrewAI to automate task routing.",
-        "Build enterprise retrieval pipelines and document search using vector databases (FAISS, ChromaDB, Qdrant) with source citations, improving retrieval accuracy to [metric].",
-        "Train, fine-tune, and benchmark machine learning models using PyTorch and Scikit-Learn for classification and recommendation pipelines, evaluating performance against test baselines.",
-        "Implement high-throughput REST APIs with FastAPI, containerize microservices using Docker, and configure automated GitHub Actions CI/CD testing."
+        "Built and deployed production FastAPI and LangGraph AI assistants with Qdrant hybrid document search across internal engineering and client-facing workflows.",
+        "Partnered with product and QA stakeholders to turn ambiguous enterprise document specs into containerized Next.js + Python services with OpenAPI schemas and CI regression gates.",
+        "Engineered 3-provider LLM failover (Groq, OpenAI, Ollama) with token/cost budget controls and structured JSON schema enforcement for reliable production inference.",
+        "Packaged multi-tenant document ingestion and vector indexing into single-command Docker Compose stacks with onboarding runbooks for deployment handoff."
       ]
     }
   ],
   "projects": [
     {
-      "name": "Enterprise Multi-Agent AI Platform",
-      "techStack": ["LangGraph", "FastAPI", "Docker", "Qdrant", "OpenAI API"],
+      "name": "FDE Enterprise AI Control Plane (unified-enterprise-rag-platform)",
+      "techStack": ["Next.js", "TypeScript", "FastAPI", "Qdrant", "Docker"],
       "bullets": [
-        "Designed and deployed an enterprise multi-agent platform orchestrating autonomous domain agents for Operations, Finance, and Customer Support.",
-        "Implemented cyclic self-correction state graphs and persistent memory using LangGraph to evaluate tool outputs and maintain conversational coherence.",
-        "Built an enterprise RAG knowledge engine supporting PDF, DOCX, and Excel ingestion with dense semantic retrieval via Qdrant vector database.",
-        "Containerized microservices using Docker, automated deployment workflows with GitHub Actions, and established unit testing suites."
+        "Built a multi-tenant AI gateway uniting Next.js App Router dashboards, FastAPI SSE microservices, and Qdrant retrieval, sustaining 145 chunks/sec PDF ingestion with per-tenant cost budgets.",
+        "Trained a Scikit-Learn intent router reaching 90.0% 5-fold cross-validation accuracy (0.8956 Macro-F1) to dispatch queries across temporal RAG, red-team shield, and policy QA paths."
       ]
     },
     {
-      "name": "Document Analysis & Hybrid RAG Pipeline",
-      "techStack": ["LangChain", "ChromaDB", "OpenAI API", "Python", "FastAPI"],
+      "name": "Temporal Claim-Diff RAG Engine (corrective-rag-agent)",
+      "techStack": ["LangGraph", "PyTorch", "Qdrant", "FastAPI", "Python"],
       "bullets": [
-        "Engineered an enterprise semantic search workspace deploying context-aware chunking and dense proximity lookups across internal document repositories.",
-        "Parsed and indexed unstructured enterprise documents into semantic vector representations for high-precision retrieval.",
-        "Mitigated hallucination risks by integrating hybrid search frameworks combining keyword (BM25) and dense vector search inside ChromaDB."
+        "Engineered a LangGraph corrective RAG pipeline with a PyTorch Siamese NLI model, reaching 79.06% holdout accuracy on ContractNLI (vs. 33.33% random 3-class baseline) and 91.67% distractor grader accuracy (vs. 58.33% raw cosine).",
+        "Implemented chronological amendment supersedence across Qdrant hybrid search (BM25 + dense RRF) with post-generation citation checks in 1.89s end-to-end latency."
       ]
     },
     {
-      "name": "AI Agent Frameworks & Recommendation Engine",
-      "techStack": ["CrewAI", "LangGraph", "Scikit-Learn", "PyTorch", "Pandas"],
+      "name": "RAG Red-Team & Eval Harness (rag-evaluation-benchmark-harness)",
+      "techStack": ["PyTorch", "SQLite", "FastAPI", "Pytest", "Docker"],
       "bullets": [
-        "Architected an intelligent multi-agent orchestration grid utilizing interconnected state machines for concurrent analytical execution.",
-        "Engineered collaborative filtering and preference data scoring models to surface personalized recommendations.",
-        "Designed automated tool-calling workflows and schema verification mechanisms to ensure structured and predictable agent outputs."
+        "Trained a PyTorch Residual MLP injection firewall achieving 0.9924 ROC-AUC (98.21% accuracy, 2.81ms mean inference) across 2,296 unseen SafeGuard and deepset test samples.",
+        "Combined Hypothesis adversarial fuzzing with an immutable SQLite HMAC-SHA256 registry, blocking 6 internal attack mutation vectors (ASR reduced from 88-100% to 0% in pytest CI)."
       ]
     }
   ],
@@ -114,26 +96,29 @@
     {
       "degree": "BS Computer Science",
       "institution": "University of Gujrat (UOG)",
-      "period": "Oct 2023 – Present (Expected 2027)",
+      "period": "Oct 2023 - Present (Expected 2027)",
       "location": "Gujrat, Pakistan",
-      "highlights": "Focus on Artificial Intelligence, Machine Learning, Data Structures, and Software Architecture."
+      "highlights": "Coursework in AI, Machine Learning, Data Structures, Operating Systems, and Database Systems."
     }
   ],
   "certifications": [
     {
-      "name": "Generative AI with Large Language Models",
-      "issuer": "DeepLearning.AI",
-      "description": "Instruction fine-tuning, prompt optimization, RAG, and vector database deployments."
+      "name": "Generative AI: Advanced Fine-Tuning for LLMs",
+      "issuer": "IBM (Coursera)",
+      "date": "Sep 2026",
+      "description": "LoRA/PEFT fine-tuning, instruction tuning, and LLM evaluation workflows."
     },
     {
-      "name": "Generative AI for Software Development",
-      "issuer": "DeepLearning.AI",
-      "description": "Agentic workflows, building LLM applications, and production AI coding assistants."
+      "name": "Prompt Engineering for Generative AI",
+      "issuer": "IBM (Coursera)",
+      "date": "Sep 2026",
+      "description": "Structured prompting, chain-of-thought reasoning, and output guardrails."
     },
     {
-      "name": "Machine Learning Engineering for Production (MLOps)",
-      "issuer": "DeepLearning.AI",
-      "description": "End-to-end MLOps architectures, CI/CD automated deployment, and monitoring."
+      "name": "Advanced Deep Learning Architectures Specialization",
+      "issuer": "Edureka (Coursera)",
+      "date": "Jun 2026",
+      "description": "Transformers, multimodal neural architectures, and GPU training systems."
     }
   ]
 }

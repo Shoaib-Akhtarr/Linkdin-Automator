@@ -119,16 +119,19 @@ TECH_TRACKS = {
         "highlight": "enterprise application security, cloud DevSecOps hardening, and proactive threat modeling aligned with OWASP standards"
     },
     "ai": {
-        "name": "AI, Machine Learning & LLM Systems",
+        "name": "Forward-Deployed AI, ML & LLM Systems",
         "roles": [
+            "forward deployed", "forward-deployed", "fde", "solutions engineer",
+            "applied ai", "deployment engineer", "customer engineer",
             "ai engineer", "machine learning", "ml engineer", "deep learning",
             "llm", "rag", "computer vision", "nlp", "prompt engineer", "ai developer"
         ],
         "skills": [
             "python", "pytorch", "langchain", "langgraph", "crewai", "fastapi",
-            "rag", "vector databases", "qdrant", "chromadb", "llm", "machine learning", "nlp"
+            "next.js", "typescript", "docker", "rag", "vector databases", "qdrant",
+            "chromadb", "llm", "machine learning", "nlp", "evaluation"
         ],
-        "highlight": "autonomous multi-agent workflows, production RAG pipelines, and LLM orchestration using LangGraph, CrewAI, and PyTorch"
+        "highlight": "forward-deployed AI delivery, production RAG pipelines, LLM evaluation harnesses, and full-stack Next.js/FastAPI systems"
     }
 }
 

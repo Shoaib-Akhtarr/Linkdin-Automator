@@ -35,6 +35,7 @@ function loadJson(p, def = {}) {
 async function main() {
   const args = process.argv.slice(2);
   const isDryRun = args.includes('--dry-run');
+  const isForce = args.includes('--force');
   const limitIdx = args.indexOf('--limit');
   
   const settings = loadJson(SETTINGS_FILE);
@@ -90,6 +91,16 @@ async function main() {
   let processedCount = 0;
   let appliedCount = 0;
   let skippedCount = 0;
+  const attemptedCompaniesInBatch = new Set();
+
+  const persistJobUpdate = (jobId, fields) => {
+    const fresh = companyAts.loadAtsJobs();
+    const match = (fresh.jobs || []).find(j => j.jobId === jobId);
+    if (match) {
+      Object.assign(match, fields);
+      companyAts.saveAtsJobs(fresh);
+    }
+  };
 
   for (const job of pending) {
     if (appliedCount >= maxLimit || (isDryRun && processedCount >= maxLimit)) {
@@ -105,8 +116,20 @@ async function main() {
     const prior = tracker.findPriorApplication(job);
     if (prior && (prior.status === 'applied' || prior.status === 'previously_applied')) {
       console.log('     ↳ Already applied in history. Skipping.');
-      job.status = 'applied';
-      companyAts.saveAtsJobs(atsData);
+      persistJobUpdate(job.jobId, { status: 'applied' });
+      skippedCount++;
+      continue;
+    }
+
+    // GOLDEN RULE: Never apply to the same company twice in a day
+    const compKey = String(job.company || '').toLowerCase().trim();
+    if (tracker.hasAppliedCompanyToday(job.company)) {
+      console.log(`     ↳ 🛡️ Golden Rule: Already applied to "${job.company}" today. Skipping.`);
+      skippedCount++;
+      continue;
+    }
+    if (compKey && attemptedCompaniesInBatch.has(compKey)) {
+      console.log(`     ↳ ⏭️ Already attempted "${job.company}" in this batch. Skipping duplicate role.`);
       skippedCount++;
       continue;
     }
@@ -115,9 +138,7 @@ async function main() {
     const elig = eligibilityEngine.evaluateEligibility(job, settings);
     if (!elig.eligible) {
       console.log(`     ↳ 🛡️ Ineligible: ${elig.reason}. Skipping.`);
-      job.status = 'skipped_eligibility';
-      job.failureReason = elig.reason;
-      companyAts.saveAtsJobs(atsData);
+      persistJobUpdate(job.jobId, { status: 'skipped_eligibility', failureReason: elig.reason });
       skippedCount++;
       continue;
     }
@@ -127,9 +148,7 @@ async function main() {
     if (aiEval) {
       if (aiEval.recommendationTier === 'reject' || (typeof aiEval.consensusScore === 'number' && aiEval.consensusScore < 5.0)) {
         console.log(`     ↳ 🛑 Tri-AI Gated: Score ${aiEval.consensusScore}/10 (${aiEval.consensusVerdict}). Skipping.`);
-        job.status = 'rejected_by_ai';
-        job.failureReason = `Tri-AI: ${aiEval.consensusScore}/10 (${aiEval.consensusVerdict})`;
-        companyAts.saveAtsJobs(atsData);
+        persistJobUpdate(job.jobId, { status: 'rejected_by_ai', failureReason: `Tri-AI: ${aiEval.consensusScore}/10 (${aiEval.consensusVerdict})` });
         skippedCount++;
         continue;
       } else {
@@ -148,9 +167,19 @@ async function main() {
         page = await browserBridge.getPage();
       }
 
+      if (!job.jobId) {
+        console.log('     ↳ ⚠️ Missing jobId; skipping to prevent mis-routed lookup.');
+        skippedCount++;
+        continue;
+      }
+
       console.log('     ↳ 🚀 Launching application sequence...');
+      if (compKey) attemptedCompaniesInBatch.add(compKey);
       const result = await companyAts.approveAndApply(job.jobId, page, {
         mode: 'autonomous',
+        force: isForce,
+        clearance: isForce,
+        manualApproval: isForce,
         settings,
         onStatusUpdate: msg => console.log(`        ${msg}`)
       });
@@ -165,7 +194,7 @@ async function main() {
           console.log(`     ↳ ✉️ Decision-maker link: ${outreach.links?.findOnLinkedIn || 'N/A'}`);
         } catch (_) {}
       } else {
-        console.log(`     ↳ ⚠️ Result status: ${result?.status || 'unsubmitted'} (${result?.message || 'form not completed'})`);
+        console.log(`     ↳ ⚠️ Result status: ${result?.status || 'unsubmitted'} (${result?.reason || result?.message || 'form not completed'})`);
       }
 
       // Human delay between applications
@@ -175,9 +204,7 @@ async function main() {
 
     } catch (applyErr) {
       console.error(`     ↳ ❌ Error applying: ${applyErr.message}`);
-      job.status = 'failed';
-      job.failureReason = applyErr.message;
-      companyAts.saveAtsJobs(atsData);
+      persistJobUpdate(job.jobId, { status: 'failed', failureReason: applyErr.message });
     }
   }
 
@@ -186,7 +213,14 @@ async function main() {
   console.log('='.repeat(70) + '\n');
 }
 
-main().catch(err => {
-  console.error('Fatal error in ATS Queue Processor:', err);
-  process.exit(1);
-});
+main()
+  .catch(err => {
+    console.error('Fatal error in ATS Queue Processor:', err);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    try {
+      await browserBridge.disconnect();
+    } catch (_) {}
+    process.exit(process.exitCode || 0);
+  });

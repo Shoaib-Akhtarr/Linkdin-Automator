@@ -528,6 +528,81 @@ class VaultManager {
 
     return result;
   }
+
+  /**
+   * Persist encrypted session cookies for a website domain or platform
+   */
+  saveSiteCookies(urlOrPlatform, cookies = []) {
+    if (!urlOrPlatform || !Array.isArray(cookies) || cookies.length === 0) return false;
+    const cleanCookies = cookies
+      .filter(c => c && c.name && c.value !== undefined && c.domain)
+      .map(c => ({
+        name: String(c.name),
+        value: String(c.value),
+        domain: String(c.domain),
+        path: c.path || '/',
+        expires: (typeof c.expires === 'number' && Number.isFinite(c.expires) && c.expires > 0) ? c.expires : -1,
+        httpOnly: Boolean(c.httpOnly),
+        secure: Boolean(c.secure),
+        sameSite: ['Strict', 'Lax', 'None'].includes(c.sameSite) ? c.sameSite : 'Lax'
+      }));
+    if (cleanCookies.length === 0) return false;
+
+    const tenant = this.getTenantKey(urlOrPlatform);
+    const key = `cookies_${tenant}`;
+    const vault = this.loadRawVault();
+    vault[key] = {
+      tenant: key,
+      domain: tenant,
+      cookiesEncrypted: this.encrypt(JSON.stringify(cleanCookies)),
+      count: cleanCookies.length,
+      updatedAt: new Date().toISOString()
+    };
+    return this.saveRawVault(vault);
+  }
+
+  /**
+   * Retrieve decrypted session cookies for a specific website domain or platform
+   */
+  getSiteCookies(urlOrPlatform) {
+    if (!urlOrPlatform) return [];
+    const tenant = this.getTenantKey(urlOrPlatform);
+    const vault = this.loadRawVault();
+    const entry = vault[`cookies_${tenant}`];
+    if (!entry || !entry.cookiesEncrypted) return [];
+    try {
+      const json = this.decrypt(entry.cookiesEncrypted);
+      const parsed = json ? JSON.parse(json) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /**
+   * Retrieve all saved site cookies across domains/platforms (deduplicated, newest first)
+   */
+  getAllSiteCookies() {
+    const vault = this.loadRawVault();
+    const entries = Object.entries(vault)
+      .filter(([key, entry]) => key.startsWith('cookies_') && entry && entry.cookiesEncrypted)
+      .sort((a, b) => String(b[1].updatedAt || '').localeCompare(String(a[1].updatedAt || '')));
+
+    const dedup = new Map();
+    for (const [, entry] of entries) {
+      try {
+        const json = this.decrypt(entry.cookiesEncrypted);
+        const list = json ? JSON.parse(json) : [];
+        if (!Array.isArray(list)) continue;
+        for (const c of list) {
+          if (!c || !c.name || !c.domain) continue;
+          const k = `${c.domain}|${c.path || '/'}|${c.name}`;
+          if (!dedup.has(k)) dedup.set(k, c);
+        }
+      } catch (_) {}
+    }
+    return Array.from(dedup.values());
+  }
 }
 
 module.exports = new VaultManager();

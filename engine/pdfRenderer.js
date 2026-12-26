@@ -43,6 +43,23 @@ class PDFRenderer {
       .replace(/^_+|_+$/g, '');
   }
 
+  getLatestProfileMtimeMs() {
+    const watched = [
+      path.resolve(__dirname, '..', 'data', 'profile.json'),
+      path.resolve(__dirname, 'cvTailor.js'),
+      path.resolve(__dirname, 'aiCvOptimizer.js')
+    ];
+    let maxMtime = 0;
+    for (const f of watched) {
+      try {
+        if (fs.existsSync(f)) {
+          maxMtime = Math.max(maxMtime, fs.statSync(f).mtimeMs);
+        }
+      } catch (_) {}
+    }
+    return maxMtime;
+  }
+
   /**
    * Dynamically generate an ATS-optimized PDF tailored specifically for the target job
    * @param {Object} jobInfo - { title, company, description, location }
@@ -58,11 +75,12 @@ class PDFRenderer {
     const fileName = `Shoaib_Akhtar_CV_${safeCompany}_${safeTitle}.pdf`;
     const outputPath = path.join(this.outputDir, fileName);
 
-    // Fast Check: If recent valid PDF already exists on disk, reuse immediately (0ms)
+    // Fast Check: Reuse disk PDF only if valid AND newer than latest profile/tailor updates
     if (fs.existsSync(outputPath)) {
       try {
         const stats = fs.statSync(outputPath);
-        if (stats.size > 5000) {
+        const latestSourceMtime = this.getLatestProfileMtimeMs();
+        if (stats.size > 5000 && stats.mtimeMs >= latestSourceMtime) {
           console.log(`⚡ [CV Tailor] Instant disk cache hit (${Math.round(stats.size / 1024)} KB) -> ${fileName}`);
           return {
             filePath: outputPath,

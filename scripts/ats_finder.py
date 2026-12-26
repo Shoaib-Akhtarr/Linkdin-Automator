@@ -683,8 +683,15 @@ def main():
     else:
         selected_track = args.track
 
+    # Determine roles strictly from AI keywords in settings.json (no more, no less)
+    settings_file = os.path.join(CONFIG_DIR, "settings.json")
+    settings_data = load_json(settings_file, {})
+    ai_keywords = settings_data.get("search", {}).get("keywords", [])
+
     if args.roles:
         roles = [r.strip() for r in args.roles.split(",") if r.strip()]
+    elif ai_keywords and len(ai_keywords) > 0:
+        roles = ai_keywords
     elif selected_track in TECH_TRACKS:
         roles = TECH_TRACKS[selected_track]["roles"][:5]
     else:

@@ -105,7 +105,8 @@ def extract_urls(text):
     for u in urls:
         # Strip trailing punctuation
         u = re.sub(r'[.,;:]+$', '', u)
-        if "ycombinator.com" not in u and "news.ycombinator.com" not in u:
+        # Exclude internal Hacker News item/thread links, but KEEP external ycombinator.com company job links
+        if "news.ycombinator.com" not in u and not re.search(r'ycombinator\.com/(?:item|threads|user|vote)', u):
             cleaned.append(u)
     return list(dict.fromkeys(cleaned))
 
@@ -189,11 +190,14 @@ def parse_hn_posting(child, thread_title=""):
     # Check for direct ATS links (Greenhouse, Ashby, Lever, Workday)
     ats_url = ""
     for u in urls:
-        if any(dom in u for dom in ["greenhouse.io", "ashbyhq.com", "lever.co", "myworkdayjobs.com", "smartrecruiters.com", "jobvite.com"]):
+        if any(dom in u for dom in ["greenhouse.io", "ashbyhq.com", "lever.co", "myworkdayjobs.com", "smartrecruiters.com", "jobvite.com", "forms.gle", "docs.google.com/forms", "typeform.com", "tally.so"]):
             ats_url = u
             break
             
-    apply_url = ats_url if ats_url else (urls[0] if urls else f"https://news.ycombinator.com/item?id={comment_id}")
+    # Filter out pure media/video links when alternative links are present
+    valid_urls = [u for u in urls if not any(x in u for x in ["youtube.com", "youtu.be", "vimeo.com", "twitter.com", "x.com"])]
+    fallback_url = valid_urls[0] if valid_urls else (urls[0] if urls else f"https://news.ycombinator.com/item?id={comment_id}")
+    apply_url = ats_url if ats_url else fallback_url
     hn_post_url = f"https://news.ycombinator.com/item?id={comment_id}"
 
     # Clean up company & title strings
@@ -218,7 +222,7 @@ def parse_hn_posting(child, thread_title=""):
         "hasDirectAts": bool(ats_url),
         "source": f"Hacker News ({thread_title})",
         "author": author,
-        "description": clean_text[:2000],
+        "description": clean_text[:10000],
         "postedAt": child.get("created_at") or utc_now_iso()
     }
 
@@ -272,13 +276,22 @@ def fetch_thread_jobs(story_id, thread_title, selected_track="all", remote_only=
                 if any(re.search(rx, loc_lower) for rx in GEO_RESTRICTED_PATTERNS) or any(re.search(rx, title_lower) for rx in GEO_RESTRICTED_PATTERNS):
                     continue
 
-                # Filter by tech track
-                matches, matched_tracks = match_job_track(
-                    item["title"],
-                    item["description"],
-                    selected_track=selected_track,
-                    remote_only=remote_only
-                )
+                # Filter strictly by AI generated keywords
+                settings_file = os.path.join(CONFIG_DIR, "settings.json")
+                settings_data = load_json(settings_file, {})
+                ai_keywords = [k.lower().strip() for k in settings_data.get("search", {}).get("keywords", []) if k]
+
+                matched_tracks = [selected_track] if selected_track else ["ai"]
+                if ai_keywords and len(ai_keywords) > 0:
+                    job_text = f"{title_lower} {item['description'].lower()}"
+                    matches = any(k in job_text or k in title_lower for k in ai_keywords)
+                else:
+                    matches, matched_tracks = match_job_track(
+                        item["title"],
+                        item["description"],
+                        selected_track=selected_track,
+                        remote_only=remote_only
+                    )
 
                 if not matches:
                     continue

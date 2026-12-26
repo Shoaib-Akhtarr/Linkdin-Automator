@@ -55,9 +55,25 @@ class TriAiEvaluator {
     }
   }
 
+  getLatestProfileMtimeMs() {
+    let maxMtime = 0;
+    for (const f of [path.join(DATA_DIR, 'profile.json'), PROFILE_JSON_FILE, RESUME_TXT_FILE]) {
+      try {
+        if (fs.existsSync(f)) maxMtime = Math.max(maxMtime, fs.statSync(f).mtimeMs);
+      } catch (_) {}
+    }
+    return maxMtime;
+  }
+
   getCachedEvaluation(jobId) {
     if (!jobId) return null;
-    return this.cache[jobId] || null;
+    const entry = this.cache[jobId];
+    if (!entry) return null;
+    const evalTs = entry.evaluatedAt ? Date.parse(entry.evaluatedAt) : 0;
+    if (!evalTs || evalTs < this.getLatestProfileMtimeMs()) {
+      return null;
+    }
+    return entry;
   }
 
   loadCandidateSummary() {
@@ -67,7 +83,7 @@ class TriAiEvaluator {
         return text.slice(0, 1500).trim();
       }
     } catch (_) {}
-    return 'Candidate: SHOAIB AKHTAR. AI Engineer & Full Stack Developer. Python, PyTorch, LangChain, LangGraph, CrewAI, FastAPI, Vector Databases (Qdrant, ChromaDB), Docker, RAG Systems, Multi-Agent Systems.';
+    return 'Candidate: SHOAIB AKHTAR. Forward-Deployed AI Engineer. Python, TypeScript, Next.js, PyTorch, LangGraph, Qdrant, FastAPI, Docker, RAG Systems, AI Evaluation & Red-Teaming.';
   }
 
   /**
@@ -185,7 +201,7 @@ class TriAiEvaluator {
 
       let text = '';
       text += `Candidate: ${p.fullName || 'Shoaib Akhtar'}\n`;
-      text += `Tailored Target Title: ${p.targetTitle || job.title || 'Junior AI Engineer'}\n`;
+      text += `Tailored Target Title: ${p.targetTitle || job.title || 'Forward-Deployed AI Engineer'}\n`;
       text += `Email: ${p.email || 'onlyshoaib158@gmail.com'} | Location: ${p.location || 'Remote / Worldwide'}\n\n`;
 
       text += `--- PROFESSIONAL SUMMARY (TAILORED FOR ${String(job.company || 'TARGET ORGANIZATION').toUpperCase()}) ---\n`;
@@ -236,8 +252,9 @@ class TriAiEvaluator {
   async evaluateJob(job, forceRefresh = false) {
     const jobId = job.jobId || `${job.company}_${job.title}`.replace(/[^a-zA-Z0-9_]/g, '');
 
-    if (!forceRefresh && this.cache[jobId]) {
-      return this.cache[jobId];
+    const cached = !forceRefresh ? this.getCachedEvaluation(jobId) : null;
+    if (cached) {
+      return cached;
     }
 
     const cleanTitle = job.title || 'Software / AI Engineer';
@@ -267,12 +284,12 @@ Verdict: [Strong Apply / Good Match / Caution / Screen Out Risk]
 Reason: [One punchy sentence explaining how the tailored CV matches or where gaps remain]`;
 
     // Query all 3 models in parallel
-    // Query all 3 models sequentially with 800ms delay to prevent Groq burst rate limits
-    const qwenRes = await this.queryModel(MODELS.QWEN, prompt);
-    await new Promise(r => setTimeout(r, 800));
-    const gpt20Res = await this.queryModel(MODELS.GPT_OSS_20B, prompt);
-    await new Promise(r => setTimeout(r, 800));
-    const gpt120Res = await this.queryModel(MODELS.GPT_OSS_120B, prompt);
+    // Query all 3 models concurrently in parallel (~500ms)
+    const [qwenRes, gpt20Res, gpt120Res] = await Promise.all([
+      this.queryModel(MODELS.QWEN, prompt),
+      this.queryModel(MODELS.GPT_OSS_20B, prompt),
+      this.queryModel(MODELS.GPT_OSS_120B, prompt)
+    ]);
 
     // Calculate consensus
     const scores = [qwenRes.score, gpt20Res.score, gpt120Res.score].filter(s => typeof s === 'number' && !isNaN(s));

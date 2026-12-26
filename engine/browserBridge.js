@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const net = require('net');
 const chromeProfileManager = require('./chromeProfileManager');
+const vaultManager = require('./vaultManager');
 
 function getProfileSettings() {
   try {
@@ -56,8 +57,8 @@ class BrowserBridge {
           const { execSync } = require('child_process');
           const psCheck = execSync('powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"name=\'chrome.exe\'\\" | Where-Object { $_.CommandLine -like \'*9222*\' } | Select-Object -ExpandProperty CommandLine"', { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] });
           if (psCheck && psCheck.includes('--headless')) {
-            console.log('⚠️ Detected stuck headless Chrome on port 9222 while visible mode is requested. Auto-clearing...');
-            execSync('taskkill /F /IM chrome.exe', { stdio: 'ignore' });
+            console.log('⚠️ Detected stuck headless Chrome on port 9222 while visible mode is requested. Auto-clearing headless instance...');
+            execSync('powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"name=\'chrome.exe\'\\" | Where-Object { $_.CommandLine -like \'*9222*\' -and $_.CommandLine -like \'*--headless*\' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"', { stdio: 'ignore' });
             await new Promise(r => setTimeout(r, 1500));
           } else {
             console.log('✓ Chrome CDP already active on port 9222.');
@@ -74,20 +75,26 @@ class BrowserBridge {
     }
 
     const chromeExe = chromeProfileManager.getChromeExecutable();
-    const userDataDir = chromeProfileManager.autoApplyDataDir;
-    const selectedProfile = settings.execution?.chromeProfile?.dir || 'Default';
+    let userDataDir = chromeProfileManager.chromeUserDataDir;
+    if (process.platform === 'win32' && userDataDir && userDataDir.endsWith('User Data')) {
+      const path = require('path');
+      userDataDir = path.join(path.dirname(userDataDir), 'AutoApply Data');
+    }
 
-    // Safely sync authenticated cookies from normal Chrome if needed without locking files
-    try {
-      chromeProfileManager.syncCookiesFromDefaultChrome(selectedProfile);
-    } catch (_) {}
+    // Close any normal Chrome instance using User Data so --remote-debugging-port=9222 can bind
+    if (process.platform === 'win32') {
+      try {
+        const { execSync } = require('child_process');
+        execSync('taskkill /F /IM chrome.exe /T', { stdio: 'ignore' });
+        await new Promise(r => setTimeout(r, 1000));
+      } catch (_) {}
+    }
 
-    console.log(`Starting Google Chrome (${isHeadless ? 'Headless' : 'Visible'}) with profile "${selectedProfile}" on port 9222...`);
+    console.log(`Starting Google Chrome (${isHeadless ? 'Headless' : 'Visible'}) with Chrome profile picker on port 9222...`);
 
     const chromeArgs = [
       '--remote-debugging-port=9222',
       `--user-data-dir=${userDataDir}`,
-      `--profile-directory=${selectedProfile}`,
       '--no-first-run',
       '--no-default-browser-check',
       '--window-size=1440,900',
@@ -222,6 +229,8 @@ class BrowserBridge {
         ]);
       }
 
+      await this.restoreSavedCookies(this.context);
+
       this.page = await this.context.newPage();
       try {
         this.cdpSession = await this.context.newCDPSession(this.page);
@@ -256,6 +265,8 @@ class BrowserBridge {
       } catch (_) {}
     }
 
+    await this.restoreSavedCookies(this.context);
+
     const pages = this.context.pages();
     const existingLinkedInPage = pages.find(p => p.url().includes('linkedin.com'));
     if (existingLinkedInPage) {
@@ -263,6 +274,8 @@ class BrowserBridge {
     } else if (pages.length > 0) {
       this.page = pages[0];
     } else {
+      await this.restoreSavedCookies(this.context);
+
       this.page = await this.context.newPage();
     }
 
@@ -382,6 +395,61 @@ class BrowserBridge {
     }
 
     return false;
+  }
+
+  normalizeCookiesForPlaywright(cookies = []) {
+    return (Array.isArray(cookies) ? cookies : [])
+      .filter(c => c && c.name && c.value !== undefined && c.domain)
+      .map(c => {
+        const normalized = {
+          name: String(c.name),
+          value: String(c.value),
+          domain: String(c.domain),
+          path: c.path || '/',
+          httpOnly: Boolean(c.httpOnly),
+          secure: Boolean(c.secure),
+          sameSite: ['Strict', 'Lax', 'None'].includes(c.sameSite) ? c.sameSite : 'Lax'
+        };
+        if (typeof c.expires === 'number' && Number.isFinite(c.expires) && c.expires > 0) {
+          normalized.expires = c.expires;
+        }
+        if (normalized.sameSite === 'None') {
+          normalized.secure = true;
+        }
+        return normalized;
+      });
+  }
+
+  async injectCookies(cookies = [], targetContext = null) {
+    const ctx = targetContext || this.context;
+    if (!ctx) return 0;
+    const clean = this.normalizeCookiesForPlaywright(cookies);
+    if (clean.length === 0) return 0;
+    try {
+      await ctx.addCookies(clean);
+      return clean.length;
+    } catch (_) {
+      let added = 0;
+      for (const c of clean) {
+        try {
+          await ctx.addCookies([c]);
+          added++;
+        } catch (_) {}
+      }
+      return added;
+    }
+  }
+
+  async restoreSavedCookies(targetContext = null) {
+    try {
+      const saved = vaultManager.getAllSiteCookies();
+      if (saved.length > 0) {
+        const count = await this.injectCookies(saved, targetContext);
+        if (count > 0) {
+          console.log(`🍪 Restored ${count} saved session cookie(s) from encrypted vault.`);
+        }
+      }
+    } catch (_) {}
   }
 
   async disconnect() {

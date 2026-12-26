@@ -94,7 +94,7 @@ class SearchEngine {
    * Navigate to search results and extract available jobs (with pagination)
    */
   async navigateToSearch(keyword, settings, update) {
-    const page = await this.bridge.getPage();
+    let page = await this.bridge.getPage();
     const maxPages = settings.search?.paginationPages || 6;
     const allJobs = [];
     const seenJobIds = new Set();
@@ -117,16 +117,24 @@ class SearchEngine {
       await this.scrollJobList(page);
       const pageJobs = await this.extractJobListings(page, settings, update);
 
-      // Deduplicate across pages (by ID and Company+Title)
+      // Deduplicate across pages (by ID and Company+Title) and tag each job with its originating search page URL
       const newJobs = pageJobs.filter(j => {
         if (seenJobIds.has(j.jobId)) return false;
         if (allJobs.some(existing => tracker.isSameJob(existing, j))) return false;
         return true;
-      });
+      }).map(j => ({ ...j, searchUrl: url }));
       newJobs.forEach(j => seenJobIds.add(j.jobId));
       allJobs.push(...newJobs);
 
       if (pageJobs.length < 5) break; // No more results
+    }
+
+    // Restore page 1 if we paginated past it so initial job cards are visible in DOM
+    if (allJobs.length > 0 && allJobs[0].searchUrl && maxPages > 1) {
+      try {
+        await page.goto(allJobs[0].searchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await this.bridge.humanDelay(1500, 2500);
+      } catch (_) {}
     }
 
     update(`Found ${allJobs.length} candidate Easy Apply listings for "${keyword}" (across ${maxPages} pages).`);
@@ -467,21 +475,38 @@ class SearchEngine {
     }
 
     // 2. Search card by exact or fuzzy text match (not blindly by virtual index!)
+    const findAndClickCardByText = async () => {
+      const cardHandles = await page.$$('[data-testid="lazy-column"] div[role="button"], li[data-occludable-job-id], div.job-card-container');
+      for (const card of cardHandles) {
+        const cardText = (await card.innerText()).toLowerCase();
+        const matchesTitle = job.title && cardText.includes(job.title.toLowerCase().slice(0, 25));
+        const matchesCompany = job.company && job.company !== 'Unknown Company' && cardText.includes(job.company.toLowerCase());
+        if (matchesTitle || (matchesCompany && cardText.includes('easy apply'))) {
+          await card.scrollIntoViewIfNeeded();
+          await this.bridge.humanDelay(200, 400);
+          await card.click();
+          await this.bridge.humanDelay(1500, 2500);
+          return true;
+        }
+      }
+      return false;
+    };
+
     if (!selected) {
       try {
-        const cardHandles = await page.$$('[data-testid="lazy-column"] div[role="button"], li[data-occludable-job-id], div.job-card-container');
-        for (const card of cardHandles) {
-          const cardText = (await card.innerText()).toLowerCase();
-          const matchesTitle = job.title && cardText.includes(job.title.toLowerCase().slice(0, 25));
-          const matchesCompany = job.company && job.company !== 'Unknown Company' && cardText.includes(job.company.toLowerCase());
-          if (matchesTitle || (matchesCompany && cardText.includes('easy apply'))) {
-            await card.scrollIntoViewIfNeeded();
-            await this.bridge.humanDelay(200, 400);
-            await card.click();
-            await this.bridge.humanDelay(1500, 2500);
-            selected = true;
-            break;
-          }
+        selected = await findAndClickCardByText();
+      } catch (e) {}
+    }
+
+    // 2b. If card wasn't on the currently displayed search page (e.g. browser is on a different page), restore the job's originating searchUrl
+    if (!selected && job.searchUrl) {
+      try {
+        const curHref = page.url();
+        if (!curHref.startsWith(job.searchUrl)) {
+          await page.goto(job.searchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+          await this.bridge.humanDelay(1500, 2500);
+          await this.scrollJobList(page);
+          selected = await findAndClickCardByText();
         }
       } catch (e) {}
     }
@@ -489,7 +514,7 @@ class SearchEngine {
     // 3. Fallback: index click only if cards still match bounds and hasn't selected
     if (!selected && job.index !== undefined) {
       try {
-        const cards = await page.$('[data-testid="lazy-column"] div[role="button"]');
+        const cards = await page.$$('[data-testid="lazy-column"] div[role="button"]');
         if (cards && cards.length > job.index) {
           await cards[job.index].scrollIntoViewIfNeeded();
           await this.bridge.humanDelay(200, 400);
@@ -654,10 +679,10 @@ class SearchEngine {
         } catch (e) {}
       }
 
-      // 2. Evaluate top-card text for "You applied on..." banner
+      // 2. Evaluate top-card text for "You applied on..." banner or "No longer accepting applications"
       try {
         const topCardText = await page.evaluate(() => {
-          const top = document.querySelector('.jobs-details__top-card, .job-details-jobs-unified-top-card, .jobs-unified-top-card, .scaffold-layout__detail');
+          const top = document.querySelector('.jobs-details__top-card, .job-details-jobs-unified-top-card, .jobs-unified-top-card, .scaffold-layout__detail, .jobs-box__html-content');
           return top ? top.innerText : '';
         });
         if (topCardText && /(you applied on|applied \d+[mhdwy] ago|application submitted)/i.test(topCardText)) {
@@ -665,6 +690,10 @@ class SearchEngine {
           const msg = match ? match[0] : 'Applied on LinkedIn';
           if (update) update(`Job details indicate: ${msg}`);
           return { type: 'already_applied', element: null, message: msg };
+        }
+        if (topCardText && /(no longer accepting applications|this job is no longer available|job has been closed)/i.test(topCardText)) {
+          if (update) update('Job is closed: LinkedIn indicates no longer accepting applications.');
+          return { type: 'closed', element: null, message: 'Position closed by employer on LinkedIn' };
         }
       } catch (e) {}
 
